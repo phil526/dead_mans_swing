@@ -7,10 +7,11 @@ import { GROUND, BOSS_X } from './level';
 import { ART } from './assets';
 import * as sfx from './audio';
 import { blankPad } from './input';
+import type { Act } from './input';
 import type { Game, Hero, Plat, Bld } from './game';
 import { Foe, FOE } from './game';
 
-const VW = 960; const G = 1900;
+const VW = 960, VH = 540; const G = 1900;
 const rnd = (a: number, b: number) => a + Math.random() * (b - a);
 const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
 export const INTRO_LINE = 'Coldwater belongs to the Ironhand line now. Let\'s see your hand, friend.';
@@ -22,6 +23,14 @@ const TYPE_RATE = 40;
 const DUEL_COUNT0 = 2.4, DUEL_STEP = 1.0; // the duel's 3-2-1 count, one second a beat, then DRAW! on the next beat
 const DUEL_WIN = 2.0; // after DRAW! the player always gets two full seconds before Gideon fires
 const GAUNTLET = 6;
+// B9. the runaway engine: how far (ground px) to the broken Silver Creek bridge when it starts, the last point the brake can still stop
+// the train, and how far out the brakes start to really bite (inside it the speed falls like a constant deceleration to the edge)
+export const RUN_D0 = 9600, RUN_LATE = 1600, RUN_BITE = 2850, RUN_EDGE = 24;
+const QTE_ACTS: Act[] = ['fire', 'jump', 'move'];
+export interface Run {
+  t: number; R: number; ph: 'wait' | 'go' | 'qte' | 'brake' | 'late' | 'bail' | 'stopped' | 'crash' | 'end'; pt: number;
+  hero: Hero | null; seq: Act[]; step: number; win: number; slip: number; bx: number; fall: number; bonus: number; flash: number;
+}
 export const DUEL_AT = 0.1; // the duel finisher starts once he's down to 10% // carriages of outlaws before Gideon's car
 // window centres on a passenger car (fraction of its width, the sprite is drawn flipped)
 const WINS = [0.234, 0.344, 0.454, 0.562, 0.672, 0.782];
@@ -34,7 +43,7 @@ export const COACH: { roof: [number, number, number]; wins: [number, number, num
   { roof: [0.08, 0.92, 175], wins: [0.244, 0.352, 0.46, 0.568, 0.676, 0.785].map((c) => [c, 0.085, 0.275, 0.58] as [number, number, number, number]) },
   { roof: [0.08, 0.92, 177], wins: [0.274, 0.514, 0.753].map((c) => [c, 0.2125, 0.36, 0.633] as [number, number, number, number]) },
 ];
-export interface ChaseCar { frame: number; x: number; w: number; h: number; plat: Plat; civ: number; pax: Pax[] }
+export interface ChaseCar { frame: number; x: number; w: number; h: number; plat: Plat; civ: number; pax: Pax[]; gone?: boolean }
 interface Later { t: number; fn: () => void }
 
 export class BossFight {
@@ -55,6 +64,9 @@ export class BossFight {
   dmgBy = new Map<Hero, number>();
   ride: Ride | null = null; rodeDone = false; skipReq = false; scen = new Scenery();
   later: Later[] = [];
+  // B1: Gideon shoots the coupling ahead of you; every car behind it drifts back (cutAt = first car still on the train)
+  drift: { cut: number; v: number; t: number } | null = null; cutAt = 0; cutCam = 0;
+  run: Run | null = null;
 
   constructor(g: Game, f: Foe) {
     this.g = g; this.f = f;
@@ -74,6 +86,15 @@ export class BossFight {
   // ------------------------------------------------------------ input: during cut-scenes the heroes hold still
   input() {
     if (this.ride) this.ride.input();
+    const Rn = this.run;
+    if (Rn && (Rn.ph === 'qte' || Rn.ph === 'late')) for (const h of this.g.heroes) {
+      if (!h.alive || h.out) continue;
+      if (Rn.ph === 'qte' && h === Rn.hero) {
+        const want = Rn.seq[Rn.step]; const hit = (['fire', 'jump', 'move'] as Act[]).filter((a) => (h.pad as any)[a + 'P']);
+        if (hit.length) { if (hit.includes(want)) this.qteGood(); else this.qteSlip('WRONG LEVER!'); }
+        h.pad = blankPad();
+      } else if (Rn.ph === 'late' && h.pad.jumpP) this.bail(h);
+    }
     if (!this.lock) return;
     for (const h of this.g.heroes) {
       if (this.stage === 'duel' && h.alive && !h.out && h.pad.fireP) this.duelFire(h);
@@ -85,7 +106,8 @@ export class BossFight {
   // ------------------------------------------------------------ per frame
   update(dt: number, rdt: number) {
     const g = this.g, f = this.f; this.t += rdt; this.st += rdt;
-    this.cine += ((this.lock ? 1 : 0) - this.cine) * Math.min(1, rdt * 6);
+    const open = this.run && (this.run.ph === 'stopped' || this.run.ph === 'bail' || this.run.ph === 'crash'); // let the canyon show
+    this.cine += ((this.lock && !open ? 1 : 0) - this.cine) * Math.min(1, rdt * 6);
     this.dim += ((this.stage === 'duel' && (!this.duel || this.duel.resT < 0.7) ? 1 : 0) - this.dim) * Math.min(1, rdt * 4);
     this.drawT = Math.max(0, this.drawT - rdt); this.duelWait = Math.max(0, this.duelWait - dt);
     for (const l of this.later) { l.t -= dt; if (l.t <= 0) l.fn(); }
@@ -99,6 +121,7 @@ export class BossFight {
     if (this.chase && this.stage !== 'escape' && this.stage !== 'laststop') this.updChase(dt);
     else if (this.chase && this.stage === 'laststop') { const C = this.chase; C.scroll += C.speed * dt; this.smoke(dt); }
     if ((this.stage === 'fight' || this.stage === 'chase') && !f.dead) this.thresholds();
+    if (this.drift) this.updDrift(dt);
     if (this.ride || this.chase) updScenery(this, dt);
     this.updTower(dt); this.updFlood(dt); this.updBell(dt); this.updHat(dt);
   }
@@ -133,6 +156,7 @@ export class BossFight {
       return;
     }
     if (f.state === 'dead' || f.state === 'intro' || f.state === 'duel') return;
+    if (A.cut) { this.updCut(f, dt); return; }
     if (f.state === 'escape') { f.vy += G * 0.6 * dt; f.x += f.vx * dt; f.y += f.vy * dt; f.onGround = false; return; }
     const h = g.nearestHero(f.x, f.y); if (!h) return;
     f.phase = f.hp < FOE.boss.hp * 0.5 ? 1 : 0;
@@ -147,9 +171,15 @@ export class BossFight {
     }
     if (f.plat && !g.plats.includes(f.plat)) { f.plat = null; f.onGround = false; A.toPlat = null; return; } // the train left from under him
     f.face = h.x > f.x ? 1 : -1;
-    if (f.stun > 0) { A.tell = 0; return; }
+    if (f.stun > 0) { A.tell = 0; A.reload = 0; A.reloadIn = 0; return; }
     A.move = (A.move ?? 3) - dt;
     if (A.tell > 0) { A.tell -= dt; if (A.tell <= 0) { A.tell = 0; this.attack(f, h, A.tellKind); } return; }
+    if (A.reloadIn > 0) { A.reloadIn -= dt; if (A.reloadIn <= 0) { A.reloadIn = 0; this.startReload(f); } return; }
+    if (A.reload > 0) {
+      A.reload -= dt; f.vx = 0;
+      if (A.reload <= 0) { A.reload = 0; f.cd = Math.min(f.cd, 0.45); A.move = Math.max(A.move, 0.6); sfx.rack(); }
+      return;
+    }
     if (this.chase && !this.carsDone) { f.vx = 0; f.cd = Math.max(f.cd, 0.6); A.move = Math.max(A.move, 1); f.face = h.x > f.x ? 1 : -1; return; } // waits on the last carriage
     if (A.move <= 0) { this.hop(f, h); return; }
     if (this.chase && (f.x > g.camX + VW - 30 || !this.carsDone)) { f.cd = Math.max(f.cd, 0.6); if (!this.carsDone) { f.vx = 0; const h = g.nearestHero(f.x, f.y); if (h) f.face = h.x > f.x ? 1 : -1; } return; } // waits up ahead on the train
@@ -247,6 +277,15 @@ export class BossFight {
       g.msg('ACES HIGH!', f.x, f.y - 150, '#ff6060', 1); sfx.cards(); sfx.fuse();
     }
     f.cd = this.phase3 ? rnd(0.7, 1.1) : f.phase ? rnd(1.0, 1.5) : rnd(1.4, 2.0);
+    // B3. after a big attack he has to stop and reload his derringers: a second and a half where every hit counts double
+    if (k === 'shot' || k === 'rain' || k === 'flush' || k === 'aces') { A.reloadIn = k === 'shot' ? 0.35 : 0.45; }
+  }
+  reloading(f: Foe) { const A = f as any; return f === this.f && A.reload > 0 && f.state === 'act'; }
+  startReload(f: Foe) {
+    const g = this.g, A = f as any; A.reload = A.reloadMax = 1.5; A.tell = 0; A.post = 0; f.vx = 0; A.x2 = 0;
+    // the spent brass tumbles out
+    for (let i = 0; i < (this.phase3 ? 4 : 2); i++) g.parts.push({ x: f.x + f.face * 18, y: f.y - 78, vx: rnd(-90, 90) - f.face * 60, vy: rnd(-260, -160), life: 0.9, max: 0.9, kind: 'shell', s: 1, g: 1500, rot: rnd(0, 6), vr: rnd(-16, 16) });
+    sfx.rack();
   }
 
   // ------------------------------------------------------------ 7 + 8 + 3 + 9: things that happen at health marks
@@ -276,7 +315,7 @@ export class BossFight {
   // ------------------------------------------------------------ 3. the quick-draw duel
   startDuel() {
     const g = this.g, f = this.f; this.stage = 'duel'; this.lock = true; this.st = 0;
-    f.state = 'duel'; (f as any).tell = 0; (f as any).post = 0; f.vx = 0;
+    f.state = 'duel'; (f as any).tell = 0; (f as any).post = 0; (f as any).reload = 0; (f as any).reloadIn = 0; f.vx = 0;
     g.bullets = g.bullets.filter((b) => !b.foe);
     // on the train the showdown is staged on the last carriage: a quick cut, Gideon at one end, the heroes at the other
     if (this.chase) {
@@ -343,7 +382,7 @@ export class BossFight {
   // ------------------------------------------------------------ 9. he escapes onto the departing train
   startEscape() {
     const g = this.g, f = this.f; this.escaped = true; this.stage = 'escape'; this.lock = true; this.st = 0;
-    f.state = 'escape'; (f as any).tell = 0; f.onGround = false; f.plat = null; f.vy = -980; f.vx = 420; f.face = 1;
+    f.state = 'escape'; (f as any).tell = 0; (f as any).reload = 0; (f as any).reloadIn = 0; f.onGround = false; f.plat = null; f.vy = -980; f.vx = 420; f.face = 1;
     g.bullets = g.bullets.filter((b) => !b.foe);
     this.line = ESCAPE_LINE; this.lineN = ESCAPE_LINE.length; sfx.whistle(1); sfx.bossIntro();
   }
@@ -434,9 +473,14 @@ export class BossFight {
     const lead = Math.max(...act.map((h) => h.x));
     if (C.lock) {
       const alive = g.foes.some((fo) => !fo.dead && fo.state !== 'gone' && (fo as any).gate === C.gate - 1);
-      if (!alive && C.left <= 0) { C.lock = false; sfx.chime('menuOk'); g.msg(C.gate >= GAUNTLET ? 'GIDEON\'S CAR AHEAD!' : 'GO! >>', g.camX + VW - 150, 200, '#ffd36b', 1.6); }
+      if (!alive && C.left <= 0) {
+        C.lock = false;
+        if ((C.gate === 3 || C.gate === GAUNTLET) && this.cutAt < C.gate) this.startCut(C.gate);
+        else { sfx.chime('menuOk'); g.msg(C.gate >= GAUNTLET ? 'GIDEON\'S CAR AHEAD!' : 'GO! >>', g.camX + VW - 150, 200, '#ffd36b', 1.6); }
+      }
       return;
     }
+    if ((this.f as any).cut) return; // wait for Gideon to clear off before the next car's outlaws
     if (C.gate < GAUNTLET) {
       if (C.t > 2.2 && lead > C.cars[C.gate].x + (C.gate ? 70 : 150)) { C.gate++; this.gauntletWave(C.gate - 1); }
       return;
@@ -453,8 +497,9 @@ export class BossFight {
     C.lock = true; C.gx = clamp((P.x0 + P.x1) / 2 - VW / 2, C.x0 - 40, C.x1 - VW + 50);
     for (const fo of g.foes) if (fo !== f && !fo.dead) g.hitFoe(fo, 99, undefined, 200);
     g.bullets = g.bullets.filter((b) => !b.foe);
-    f.state = 'intro'; f.fade = 1; f.x = P.x0 + (P.x1 - P.x0) * 0.8; f.y = P.y; f.plat = P; f.onGround = true; f.vx = 0; f.vy = 0; f.face = -1; (f as any).tell = 0; (f as any).post = 0;
+    f.state = 'intro'; f.fade = 1; f.x = P.x0 + (P.x1 - P.x0) * 0.8; f.y = P.y; f.plat = P; f.onGround = true; f.vx = 0; f.vy = 0; f.face = -1; (f as any).tell = 0; (f as any).post = 0; (f as any).reload = 0; (f as any).reloadIn = 0;
     for (const h of g.heroes) if (h.alive && !h.out) { h.vx = 0; if (h.state !== 'dead' && h.state !== 'downed') h.state = 'normal'; h.swing = null; h.lasso = null; h.face = 1; }
+    for (const h of g.heroes) if (h.plat && C.cars.indexOf(C.cars.find((c) => c.plat === h.plat)!) < this.cutAt) { h.x = P.x0 + 50; h.y = P.y; h.plat = P; h.onGround = true; h.vy = 0; }
     sfx.musicLevel(0.12, 0.6); sfx.bossWhistle();
   }
   updLastStop(dt: number) {
@@ -482,6 +527,87 @@ export class BossFight {
       this.carsDone = true; this.stage = 'chase'; this.lock = false; this.st = 0; f.hp = FOE.boss.hp;
       f.state = 'act'; f.st = 0; f.cd = 1.0; (f as any).move = 2.2;
       g.banner = { text: 'LAST STOP', sub: 'GIDEON MAKES HIS STAND', t: 2.2 }; sfx.draw(); sfx.musicLevel(1, 0.05);
+    }
+  }
+  // ------------------------------------------------------------ B1. uncoupling: Gideon doubles back along the roofs and shoots the coupling ahead of you
+  coupling(cut: number) { const b = this.chase!.cars[cut - 1]; return { x: b.x + b.w + 17, y: GROUND - 29 }; }
+  startCut(cut: number) {
+    const g = this.g, f = this.f, C = this.chase!, A = f as any; const car = C.cars[cut], P = car.plat;
+    const cp = this.coupling(cut);
+    this.cutCam = clamp(cp.x - VW * 0.42, g.camX, C.x1 - VW + 50);
+    const tx = clamp(cp.x + 230, P.x0 + 40, Math.min(P.x1 - 40, this.cutCam + VW - 70));
+    const onScreen = f.x < this.cutCam + VW - 30 && f.x > this.cutCam + 30;
+    const sx = onScreen ? f.x : this.cutCam + VW + 90, sy = onScreen ? f.y : P.y - 60;
+    A.cut = { ph: 'in', t: 0, cut, sx, sy, tx, ty: P.y, T: onScreen ? 0.5 : 0.6 };
+    A.tell = 0; A.post = 0; f.plat = null; f.onGround = false; f.vx = 0; f.vy = 0;
+    sfx.jump(); sfx.bossWhistle();
+  }
+  arc(f: Foe, k: number, x0: number, y0: number, x1: number, y1: number, H: number) {
+    const e = clamp(k, 0, 1); const py = f.y;
+    f.x = x0 + (x1 - x0) * e; f.y = y0 + (y1 - y0) * e - H * 4 * e * (1 - e); f.vy = (f.y - py) * 60;
+    f.face = x1 >= x0 ? 1 : -1;
+  }
+  updCut(f: Foe, dt: number) {
+    const g = this.g, C = this.chase!, A = f as any, S = A.cut;
+    if (!C) { A.cut = null; return; }
+    S.t += dt; const car = C.cars[S.cut], P = car.plat, cp = this.coupling(S.cut);
+    if (S.ph === 'in' || S.ph === 'aim') g.camX += Math.max(0, this.cutCam - g.camX) * Math.min(1, dt * 3);
+    if (S.ph === 'in') {
+      f.onGround = false; this.arc(f, S.t / S.T, S.sx, S.sy, S.tx, S.ty, 130);
+      if (S.t >= S.T) {
+        f.x = S.tx; f.y = P.y; f.plat = P; f.onGround = true; f.vy = 0; f.face = -1; g.dust(f.x, f.y);
+        S.ph = 'aim'; S.t = 0; A.tell = A.tellMax = 1.0; A.tellKind = 'couple'; A.aims = [{ x: cp.x, y: cp.y }]; A.post = 1.0; A.pose = 'aim';
+        g.msg('HE\'S CUTTING THE CARS LOOSE!', f.x, f.y - 160, '#ff6a5a', 1.4); sfx.aimHum();
+      }
+    } else if (S.ph === 'aim') {
+      f.face = cp.x > f.x ? 1 : -1; A.tell -= dt; A.post = Math.max(A.post, 0.2);
+      if (A.tell <= 0) {
+        A.tell = 0; A.post = 0.5; A.pose = 'shot';
+        const m = this.muzzle(f);
+        g.parts.push({ x: m.x, y: m.y, vx: cp.x - m.x, vy: cp.y - m.y, life: 0.25, max: 0.25, kind: 'tracer', s: 1 });
+        g.flashAt(m.x, m.y, Math.sign(cp.x - m.x), 0.4, 1.4); sfx.rifle(); sfx.ricochet(); sfx.knock();
+        g.spark(cp.x, cp.y, 12); g.shake = Math.max(g.shake, 9);
+        for (let i = 0; i < 6; i++) g.parts.push({ x: cp.x, y: cp.y, vx: rnd(-160, 160), vy: rnd(-320, -80), life: 0.7, max: 0.7, kind: 'chip', s: rnd(2, 4), g: 1300, rot: rnd(0, 6), vr: rnd(-12, 12) });
+        this.cutAt = S.cut; this.drift = { cut: S.cut, v: 10, t: 0 };
+        g.msg('JUMP FOR IT!', cp.x, P.y - 110, '#7affb0', 1.8);
+        S.ph = 'wait'; S.t = 0;
+      }
+    } else if (S.ph === 'wait') {
+      if (S.t > 0.7) {
+        // back to his own car: a hop if it's near, otherwise off the top of the screen and down out of sight
+        const c6 = C.cars[GAUNTLET], hx = c6.x + c6.w * 0.74;
+        S.ph = 'out'; S.t = 0; S.sx = f.x; S.sy = f.y; f.plat = null; f.onGround = false; sfx.jump();
+        if (Math.abs(hx - f.x) < 700) { S.tx = hx; S.ty = c6.plat.y; S.T = 0.6; S.home = true; } else { S.tx = g.camX + VW + 140; S.ty = f.y - 120; S.T = 0.55; S.home = false; }
+      }
+    } else if (S.ph === 'out') {
+      this.arc(f, S.t / S.T, S.sx, S.sy, S.tx, S.ty, 150);
+      if (S.t >= S.T) {
+        const c6 = C.cars[GAUNTLET];
+        if (!S.home) f.x = c6.x + c6.w * 0.74;
+        f.y = c6.plat.y; f.plat = c6.plat; f.onGround = true; f.vy = 0; f.vx = 0; f.face = -1; A.cut = null; A.move = 2; f.cd = 1;
+        if (S.home) g.dust(f.x, f.y);
+      }
+    }
+  }
+  updDrift(dt: number) {
+    const D = this.drift!, C = this.chase, g = this.g; if (!C) { this.drift = null; return; }
+    D.t += dt; D.v += (D.t < 1.5 ? 30 : D.t < 3 ? 120 : 420) * dt; const dx = D.v * dt;
+    const det = C.cars.slice(0, D.cut).filter((c) => !c.gone); const plats = new Set(det.map((c) => c.plat));
+    for (const c of det) { c.x -= dx; c.plat.x0 -= dx; c.plat.x1 -= dx; for (const p of c.pax) { p.x0 -= dx; p.x1 -= dx; } }
+    for (const h of g.heroes) if (h.plat && plats.has(h.plat)) h.x -= dx;
+    for (const fo of g.foes) if (fo !== this.f && ((fo.plat && plats.has(fo.plat)) || (fo.state === 'window' && det.some((c) => fo.x > c.x && fo.x < c.x + c.w + dx)))) fo.x -= dx;
+    for (const p of g.pickups) if (p.y < GROUND - 40 && det.some((c) => p.x > c.plat.x0 - 2 && p.x < c.plat.x1 + dx + 2)) p.x -= dx;
+    if (this.hat && this.hat.plat && plats.has(this.hat.plat)) this.hat.x -= dx;
+    const front = C.cars[D.cut].plat, back = C.cars[D.cut - 1];
+    // too far to jump: whoever's still on it is left behind (a heart lighter) and climbs back aboard
+    if (front.x0 - back.plat.x1 > 470) for (const h of g.heroes) {
+      if (h.out || !h.plat || !plats.has(h.plat)) continue;
+      h.plat = null; h.onGround = false; h.x = front.x0 + 50; h.y = front.y - 170; h.vy = -60; h.vx = 0;
+      if (h.alive) { g.msg('LEFT BEHIND!', h.x, h.y - 40, '#ff9a5a', 1.4); if (h.inv <= 0 && !g.god) g.hurtHero(h, h.x - 1); }
+    }
+    // gone for good once it's well behind
+    if (back.x + back.w < g.camX - 500 && !g.heroes.some((h) => h.plat && plats.has(h.plat))) {
+      for (const c of det) c.gone = true; g.plats = g.plats.filter((p) => !plats.has(p)); this.drift = null;
     }
   }
   // a shot into a civilian coach's window hits a passenger
@@ -517,17 +643,19 @@ export class BossFight {
       }
     }
   }
-  carAt(x: number) { return this.chase?.cars.find((c) => x >= c.x - 17 && x <= c.x + c.w + 17); }
+  carAt(x: number) { return this.chase?.cars.slice(this.cutAt).find((c) => x >= c.x - 17 && x <= c.x + c.w + 17); }
   updChase(dt: number) {
     const C = this.chase!, g = this.g; C.t += dt;
-    C.speed = Math.min(950, C.speed + 260 * dt); C.scroll += C.speed * dt; this.updPax(dt);
+    if (!this.run || this.run.ph === 'wait' || this.run.ph === 'go' || this.run.ph === 'qte' || this.run.ph === 'late') C.speed = Math.min(950, C.speed + 260 * dt);
+    C.scroll += C.speed * dt; this.updPax(dt);
     this.fade = Math.max(0, this.fade - dt * 2);
     // falling between the cars puts you back on a roof, a heart lighter
     for (const h of g.heroes) {
       if (!h.alive || h.out) continue;
       if (h.onGround && !h.plat && h.state !== 'dead') {
-        let c = this.carAt(h.x) || C.cars.reduce((a, b) => (Math.abs(b.x + b.w / 2 - h.x) < Math.abs(a.x + a.w / 2 - h.x) ? b : a));
-        if (!(h.x >= c.plat.x0 && h.x <= c.plat.x1)) c = C.cars.reduce((a, b) => (Math.abs(b.x + b.w / 2 - h.x) < Math.abs(a.x + a.w / 2 - h.x) ? b : a));
+        const on = C.cars.slice(this.cutAt);
+        let c = this.carAt(h.x) || on.reduce((a, b) => (Math.abs(b.x + b.w / 2 - h.x) < Math.abs(a.x + a.w / 2 - h.x) ? b : a));
+        if (!(h.x >= c.plat.x0 && h.x <= c.plat.x1)) c = on.reduce((a, b) => (Math.abs(b.x + b.w / 2 - h.x) < Math.abs(a.x + a.w / 2 - h.x) ? b : a));
         h.x = clamp(h.x, c.plat.x0 + 24, c.plat.x1 - 24); h.y = c.plat.y - 120; h.vy = -200; h.onGround = false; h.plat = null;
         if (h.inv <= 0 && !g.god) { g.msg('WATCH YOUR STEP!', h.x, h.y - 80, '#ff9a5a', 1.2); g.hurtHero(h, h.x - h.face); }
       }
@@ -660,10 +788,135 @@ export class BossFight {
     const hs = g.heroes.filter((h) => (this.dmgBy.get(h) || 0) >= FOE.boss.hp * 0.12);
     if (g.heroes.length > 1 && hs.length >= 2) { this.finish.bonus = 2000; for (const h of g.heroes) { h.score += 2000; g.msg('PARTNERS\' BONUS +$2,000', h.x, h.y - 170, '#7affb0', 2.4); } }
     sfx.musicLevel(0, 1.2);
+    if (this.chase) { this.run = { t: 0, R: RUN_D0, ph: 'wait', pt: 0, hero: null, seq: [], step: 0, win: 0, slip: 0, bx: 0, fall: 0, bonus: 0, flash: 0 }; this.chase.lock = false; }
   }
   updFinish(dt: number) {
-    const F = this.finish!; F.t += dt;
+    const F = this.finish!;
+    if (this.run && this.run.ph !== 'end') { F.t = Math.min(1.5, F.t + dt); this.updRun(dt); return; }
+    F.t += dt; this.holdBailed(dt);
     if (F.t > 2.7 && !F.stamped) { F.stamped = true; sfx.stamp(); this.g.shake = 8; }
   }
   get done() { return !!this.finish && this.finish.t > 3.0; }
+
+  // ------------------------------------------------------------ B9. the runaway engine: the bridge at Silver Creek is out
+  get engine() { const C = this.chase!; return C.cars[C.cars.length - 1]; }
+  // screen-independent world x of the broken end of the bridge (it slides towards the engine as the land streams past)
+  breakX() { const Rn = this.run, C = this.chase; return Rn && C ? C.x1 + Rn.R : 0; }
+  updRun(dt: number) {
+    const Rn = this.run!, g = this.g, C = this.chase!, eng = this.engine; Rn.t += dt; Rn.pt += dt;
+    Rn.flash = Math.max(0, Rn.flash - dt * 2);
+    if (Rn.ph !== 'wait') { const dR = C.speed * dt; Rn.R -= dR; }
+    const act = g.heroes.filter((h) => h.alive && !h.out);
+    if (Rn.ph === 'wait') {
+      if (Rn.t > 2.3) {
+        Rn.ph = 'go'; Rn.pt = 0; this.lock = false; this.st = 0;
+        g.banner = { text: 'RUNAWAY!', sub: 'THE BRIDGE IS OUT! GET TO THE CAB AND PULL THE BRAKE!', t: 3 };
+        sfx.whistle(1); sfx.musicLevel(0.8, 0.4); sfx.musicSpeed(1.25);
+      }
+      return;
+    }
+    // into the cab: the first one on the engine takes the brake lever
+    if (Rn.ph === 'go') {
+      const h = act.find((x) => x.devId !== 'cpu' && x.onGround && (x.plat === eng.plat || x.x >= eng.plat.x0));
+      if (h) {
+        Rn.ph = 'qte'; Rn.pt = 0; Rn.hero = h; Rn.step = 0; Rn.win = 1.15; Rn.slip = 0;
+        Rn.seq = [0, 1, 2, 3].map(() => QTE_ACTS[Math.floor(Math.random() * QTE_ACTS.length)]);
+        h.vx = 0; h.face = 1; g.msg('PULL THE BRAKE!', h.x, h.y - 170, '#ffd36b', 1.4); sfx.knock();
+      }
+    }
+    if (Rn.ph === 'qte') {
+      const h = Rn.hero!; if (h) { h.vx = 0; h.face = 1; }
+      Rn.slip = Math.max(0, Rn.slip - dt); Rn.win -= dt;
+      if (Rn.win <= 0) this.qteSlip('TOO SLOW!');
+      if (h && (!h.alive || h.out)) { Rn.ph = 'go'; Rn.hero = null; }
+    }
+    // too close to stop now: jump clear
+    if ((Rn.ph === 'go' || Rn.ph === 'qte') && Rn.R < RUN_LATE) {
+      Rn.ph = 'late'; Rn.pt = 0; Rn.hero = null;
+      g.banner = { text: 'TOO LATE TO STOP!', sub: 'JUMP CLEAR!', t: 2 }; sfx.whistle(1);
+    }
+    if (Rn.ph === 'late' && Rn.R <= RUN_EDGE + 30) { for (const h of act) this.bail(h); }
+    // braking: wheels locked, sparks pouring off them, the speed dies away to nothing right at the edge
+    if (Rn.ph === 'brake') {
+      const vMax = 950 * Math.sqrt(Math.max(0, Rn.R - RUN_EDGE) / RUN_BITE);
+      C.speed = Math.max(0, Math.min(C.speed, vMax));
+      if (Rn.R - RUN_EDGE < 3 || C.speed < 8) { C.speed = 0; Rn.R = RUN_EDGE; this.stopped(); }
+      g.shake = Math.max(g.shake, 2 + C.speed / 300);
+      const n = Math.ceil(dt * (40 + C.speed * 0.08));
+      for (let i = 0; i < n; i++) {
+        const vis = C.cars.slice(this.cutAt).filter((c) => !c.gone && c.x + c.w > g.camX - 20 && c.x < g.camX + VW + 20); if (!vis.length) break;
+        const c = vis[Math.floor(Math.random() * vis.length)]; const wx = c.x + c.w * (Math.random() < 0.5 ? 0.16 : 0.84) + rnd(-26, 26);
+        g.parts.push({ x: wx, y: GROUND - 8, vx: -rnd(200, 520) * (0.3 + C.speed / 950), vy: -rnd(60, 280), life: rnd(0.25, 0.5), max: 0.5, kind: 'spark', s: 2.4, g: 900 });
+      }
+      if (Math.random() < dt * 3) sfx.brake();
+    }
+    if (Rn.ph === 'stopped') {
+      if (Math.random() < dt * 6) g.parts.push({ x: eng.x + eng.w * rnd(0.3, 0.9), y: GROUND - rnd(10, 40), vx: rnd(-40, 40), vy: -rnd(40, 110), life: 1.4, max: 1.4, kind: 'puff', s: rnd(16, 28), col: '#ece4ec' });
+      if (Rn.pt > 3.2) this.endRun();
+    }
+    // bailing out: the heroes leap off the side, the engine runs off the broken end and plunges into the canyon
+    this.holdBailed(dt);
+    if (Rn.ph === 'bail') {
+      // the last stretch plays out slowly so you can watch her go over
+      if (Rn.R < 500) C.speed = Math.max(230, C.speed - 1500 * dt);
+      if (Rn.R < 0) {
+        Rn.fall += dt;
+        if (!Rn.bx) { Rn.bx = 1; sfx.creakBig(); sfx.whistle(1); g.shake = 8; }
+        if (Rn.R < -(eng.w + 230)) { Rn.flash = 1; g.shake = 22; sfx.boom(); setTimeout(() => sfx.boom(), 300); setTimeout(() => sfx.boom(), 700); Rn.ph = 'crash'; Rn.pt = 0; }
+      }
+    }
+    if (Rn.ph === 'crash') {
+      Rn.fall += dt; C.speed = Math.max(0, C.speed - 500 * dt);
+      // smoke and fire boiling up out of the canyon
+      const bx = this.breakX() + 160;
+      if (Math.random() < dt * 14) g.parts.push({ x: bx + rnd(-90, 90), y: GROUND + 40, vx: rnd(-40, 40), vy: -rnd(60, 140), life: rnd(2, 3), max: 3, kind: 'puff', s: rnd(34, 60), col: Math.random() < 0.6 ? '#3e3036' : '#5a4a50' });
+      if (Math.random() < dt * 30) g.parts.push({ x: bx + rnd(-80, 80), y: GROUND + 30, vx: rnd(-120, 120), vy: -rnd(200, 420), life: rnd(0.8, 1.4), max: 1.4, kind: 'cinder', s: rnd(1.8, 3), g: 300 });
+      if (Rn.pt > 2.6) this.endRun();
+    }
+    // the camera looks ahead down the track while the engine runs away
+    let want = C.x1 - VW + (Rn.ph === 'brake' || Rn.ph === 'stopped' || Rn.ph === 'late' || Rn.ph === 'bail' || Rn.ph === 'crash' ? 420 : 300);
+    // as she goes over, the camera stays on the edge so you see each car follow the engine down
+    if ((Rn.ph === 'bail' || Rn.ph === 'crash') && Rn.R < 0) want = this.breakX() - VW * 0.62;
+    if (Rn.ph !== 'go' && Rn.ph !== 'qte') g.camX += (want - g.camX) * Math.min(1, dt * 2.5);
+  }
+  // heroes who jumped clear sail off the side and stay out of the picture till the stage ends
+  holdBailed(dt: number) {
+    for (const h of this.g.heroes) { const B = (h as any).bail; if (!B) continue; B.t += dt; h.x = B.x - 420 * B.t; h.y = Math.min(B.y - 760 * B.t + 1100 * B.t * B.t, VH + 200); h.plat = null; h.onGround = false; h.vy = 0; h.vx = 0; h.inv = Math.max(h.inv, 1); }
+  }
+  qteGood() {
+    const Rn = this.run!, g = this.g, h = Rn.hero!;
+    Rn.step++; sfx.knock(); sfx.wood(false); g.shake = Math.max(g.shake, 4);
+    if (Rn.step >= Rn.seq.length) {
+      Rn.ph = 'brake'; Rn.pt = 0; Rn.hero = null; sfx.brake(); sfx.rack();
+      g.msg('BRAKES ON!', h.x, h.y - 170, '#7affb0', 1.6); g.banner = { text: 'HOLD ON!', sub: 'WILL SHE STOP IN TIME?', t: 2.2 };
+      sfx.musicLevel(0.25, 0.6);
+    } else { Rn.win = Math.max(0.8, 1.15 - Rn.step * 0.08); g.spark(h.x + 20, h.y - 70, 3); }
+  }
+  qteSlip(why: string) {
+    const Rn = this.run!, g = this.g, h = Rn.hero; if (Rn.slip > 0) { Rn.win = 1.15; return; }
+    Rn.slip = 0.45; Rn.step = Math.max(0, Rn.step - 1); Rn.win = 1.15;
+    Rn.seq[Rn.step] = QTE_ACTS[Math.floor(Math.random() * QTE_ACTS.length)];
+    if (h) g.msg(why, h.x, h.y - 150, '#ff6a5a', 0.9); sfx.tell();
+  }
+  bail(h: Hero) {
+    const Rn = this.run!, g = this.g; if ((h as any).bail) return;
+    (h as any).bail = { t: 0, x: h.x, y: h.y };
+    const close = Math.max(0, Math.min(1, 1 - (Rn.R - RUN_EDGE) / (RUN_LATE - RUN_EDGE)));
+    const pay = Rn.R <= RUN_EDGE + 30 ? 500 : 1000 + Math.round(close * 20) * 100;
+    h.score += pay; Rn.bonus = Math.max(Rn.bonus, pay);
+    g.msg((pay >= 2500 ? 'DAREDEVIL! ' : 'JUMPED CLEAR! ') + '+$' + pay.toLocaleString('en-US'), h.x, h.y - 170, '#ffd36b', 2); sfx.jump(); sfx.swoosh();
+    // once anyone jumps the others go with them
+    if (Rn.ph !== 'bail') { Rn.ph = 'bail'; Rn.pt = 0; this.lock = true; for (const o of g.heroes) if (o !== h && o.alive && !o.out) this.bail(o); }
+  }
+  stopped() {
+    const Rn = this.run!, g = this.g; if (Rn.ph === 'stopped') return;
+    Rn.ph = 'stopped'; Rn.pt = 0; this.lock = true; g.shake = 10; sfx.boom(); sfx.stamp();
+    const pay = 5000; Rn.bonus = pay;
+    for (const h of g.heroes) if (!h.out) { h.score += pay; g.msg('+$5,000', h.x, h.y - 150, '#ffe08a', 2.4); }
+    g.banner = { text: 'SAVED THE 4:15!', sub: 'STOPPED AT THE VERY EDGE  +$5,000', t: 3 }; sfx.fanfare();
+  }
+  endRun() {
+    const Rn = this.run!; Rn.ph = 'end'; this.lock = true;
+    if (this.finish) { this.finish.t = 1.5; this.finish.bonus += Rn.bonus; }
+  }
 }

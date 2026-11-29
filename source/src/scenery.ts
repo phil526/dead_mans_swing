@@ -161,6 +161,16 @@ export function drawSceneryBack(g: CanvasRenderingContext2D, gm: Game, t: number
     // the far canyon wall, banded rock catching the last light
     g.fillStyle = 'rgba(150,70,60,0.55)'; for (let i = 0; i < 3; i++) { const y = GROUND - 70 + i * 22; g.fillRect(Math.max(a + 40, -10), y, Math.min(b - 40, VW + 10) - Math.max(a + 40, -10), 3); }
   }
+  // the runaway's broken bridge: the land behind falls away into Silver Creek canyon too
+  const Rn = bf.run;
+  if (Rn && Rn.ph !== 'wait' && Rn.ph !== 'end') {
+    const a = bf.breakX() - gm.camX - 900, b = VW + 400;
+    if (a < VW + 200) {
+      const gr = g.createLinearGradient(0, GROUND - 150, 0, GROUND); gr.addColorStop(0, 'rgba(110,60,80,0)'); gr.addColorStop(0.35, 'rgba(96,48,70,0.85)'); gr.addColorStop(1, '#3a2034');
+      g.fillStyle = gr; g.beginPath(); g.moveTo(a - 60, GROUND); g.lineTo(a + 40, GROUND - 150); g.lineTo(b, GROUND - 150); g.lineTo(b, GROUND); g.fill();
+      g.fillStyle = 'rgba(150,70,60,0.55)'; for (let i = 0; i < 3; i++) { const y = GROUND - 70 + i * 22; const x0 = Math.max(a + 40, -10); g.fillRect(x0, y, VW + 10 - x0, 3); }
+    }
+  }
   // the telegraph line running beside the track, far side
   g.strokeStyle = 'rgba(50,20,36,0.75)'; g.lineWidth = 3; const pOff = off * 0.7;
   for (let k = Math.floor(pOff / 380) - 1; k <= Math.floor((pOff + VW) / 380) + 1; k++) { const x = k * 380 - pOff + 40; g.beginPath(); g.moveTo(x, GROUND - 20); g.lineTo(x, GROUND - 200); g.moveTo(x - 18, GROUND - 188); g.lineTo(x + 18, GROUND - 188); g.stroke(); }
@@ -283,8 +293,11 @@ export function drawBridge(g: CanvasRenderingContext2D, gm: Game, t: number): [n
 export function drawSceneryFront(g: CanvasRenderingContext2D, gm: Game, t: number) {
   const bf = gm.bf; if (!bf) return; const off = groundOff(gm);
   const bridge = bf.scen.pieces.find((p) => p.kind === 'bridge');
+  // the runaway engine's broken bridge: the canyon opens 900px before the break
+  const Rn = bf.run; const bkL = Rn && Rn.ph !== 'wait' && Rn.ph !== 'end' ? bf.breakX() - gm.camX - 900 : null;
   // brush and boulders whipping past right in front (not over a canyon)
-  if (bridge) {
+  if (bkL !== null) { if (bkL > -10) { g.save(); g.beginPath(); g.rect(-10, 0, bkL + 10, VH); g.clip(); strip(g, 2, 1.7, off, VH + 8, 0.75); g.restore(); } }
+  else if (bridge) {
     const a = sx(bridge, off, bridge.x0), b = sx(bridge, off, bridge.x1);
     g.save(); g.beginPath(); g.rect(-10, 0, Math.max(-10, a + 10), VH); g.rect(b - 10, 0, VW + 20 - (b - 10), VH); g.clip();
     strip(g, 2, 1.7, off, VH + 8, 0.75); g.restore();
@@ -302,6 +315,7 @@ export function drawSceneryFront(g: CanvasRenderingContext2D, gm: Game, t: numbe
   for (let k = Math.floor(pOff / gap) - 1; k <= Math.floor((pOff + VW) / gap) + 1; k++) {
     const x = k * gap - pOff + 300; if (x < -120 || x > VW + 120) continue;
     if (bf.scen.pieces.some((p) => (p.kind === 'bridge' || p.kind === 'tunnel') && x > sx(p, off, p.x0) - 60 && x < sx(p, off, p.x1) + 60)) continue;
+    if (bkL !== null && x > bkL - 60) continue;
     g.fillStyle = 'rgba(20,6,14,0.16)'; g.beginPath(); g.moveTo(x + 60, GROUND - 230); g.lineTo(x + 110, GROUND - 230); g.lineTo(x + 70, GROUND); g.lineTo(x + 20, GROUND); g.fill();
     g.fillStyle = '#1e0e10'; g.fillRect(x - 9, -10, 18, VH + 20); g.fillRect(x - 46, 34, 92, 10);
     g.fillStyle = '#4a2a1a'; g.fillRect(x - 9, -10, 4, VH + 20);
@@ -322,8 +336,9 @@ export function drawSceneryLight(g: CanvasRenderingContext2D, gm: Game, cam: num
   const lights: [number, number, number, number][] = []; // x, y, radius, strength
   const lit = clamp((d - 0.2) / 0.6, 0, 1);
   if (bf.chase) {
+    const Rn = bf.run; const edge = Rn && (Rn.ph === 'bail' || Rn.ph === 'crash') ? bf.breakX() : Infinity;
     for (const c of bf.chase.cars) {
-      const x = c.x - cam; if (x > VW + 80 || x + c.w < -80) continue; const top = GROUND - 2 - c.h;
+      const x = c.x - cam; if (x > VW + 80 || x + c.w < -80 || c.gone || c.x + c.w > edge + 40) continue; const top = GROUND - 2 - c.h;
       // warm light from the windows, spilling down the side of the car (less once the blinds are down)
       if (c.civ >= 0) for (const p of c.pax) { if (p.hit > 0) continue; const k = 1 - p.blind * 0.6; lights.push([(p.x0 + p.x1) / 2 - cam, (p.y0 + p.y1) / 2, 46, 0.55 * k]); lights.push([(p.x0 + p.x1) / 2 - cam, p.y1 + 26, 40, 0.28 * k]); }
       else if (c.frame === 2) { for (const k of [0.234, 0.344, 0.454, 0.562, 0.672, 0.782]) { lights.push([x + c.w * k, top + c.h * 0.42, 34, 0.5]); lights.push([x + c.w * k, top + c.h * 0.72, 32, 0.22]); } }
@@ -348,7 +363,7 @@ export function drawSceneryLight(g: CanvasRenderingContext2D, gm: Game, cam: num
   // the storm's flash lights everything for an instant
   if (S.flash > 0.4) { g.fillStyle = `rgba(210,200,255,${0.12 * S.flash})`; g.fillRect(0, 0, VW, VH); }
   // the engine's headlamp throws a beam ahead down the line
-  if (bf.chase && lit > 0) {
+  if (bf.chase && lit > 0 && !(bf.run && bf.run.R < 0)) {
     const e = bf.chase.cars[bf.chase.cars.length - 1]; const x = e.x - cam + e.w * 0.81, y = GROUND - 2 - e.h + e.h * 0.31;
     if (x > -40 && x < VW + 40) { g.globalCompositeOperation = 'lighter'; const gr = g.createLinearGradient(x, 0, x + 420, 0); gr.addColorStop(0, `rgba(255,230,150,${0.35 * lit})`); gr.addColorStop(1, 'rgba(255,220,140,0)'); g.fillStyle = gr; g.beginPath(); g.moveTo(x, y - 6); g.lineTo(x + 420, y - 70); g.lineTo(x + 420, y + 90); g.lineTo(x, y + 8); g.fill(); g.globalCompositeOperation = 'source-over'; }
   }

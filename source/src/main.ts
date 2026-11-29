@@ -253,7 +253,7 @@ function drawFoe(f: Foe, cam: number) {
   let fr = foeFrame(f); const A = f as any;
   // aim-down poses for outlaws shooting from roofs and balconies
   let atD: AtlasX | undefined = at, sc = f.scale; let flip = f.face > 0;
-  if (f.kind === 'boss' && at) { const L = bossLook(game ? game.bf : null, f); atD = L.at || at; fr = L.fr; flip = L.flip; }
+  if (f.kind === 'boss' && at) { const L = bossLook(game ? game.bf : null, f); atD = L.at || at; fr = L.fr; flip = L.flip; if (L.sc) sc = L.sc; }
   const dn = A.down ?? -1;
   if (dn >= 0 && ART.atlas.foesdown && !f.dead && f.state === 'act' && f.stun <= 0 && f.flash <= 0.07) {
     let d = -1;

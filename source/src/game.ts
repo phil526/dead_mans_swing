@@ -145,7 +145,7 @@ export class Game {
     let want = lead - VW * 0.42;
     want = Math.min(want, tail - 60);
     const C = this.bf?.chase;
-    const limit = this.bf?.ride ? this.camX : C ? (C.lock ? C.gx : C.x1 - VW + 50) : this.lockWave >= 0 ? this.camX : BOSS_X;
+    const limit = this.bf?.ride ? this.camX : C ? (C.lock ? C.gx : C.x1 - VW + (this.bf?.run ? 300 : 50)) : this.lockWave >= 0 ? this.camX : BOSS_X;
     want = clamp(want, this.camX, Math.max(this.camX, limit));
     this.camX += (want - this.camX) * Math.min(1, dt * 6);
     if (!this.boss && this.camX >= BOSS_X - 4 && this.waveI >= WAVES.length && this.lockWave < 0 && !this.foes.some((f) => !f.dead)) this.startBoss();
@@ -659,6 +659,12 @@ export class Game {
   hitFoe(f: Foe, dmg: number, by: Hero | undefined, kb: number) {
     if (f.dead || f.state === 'intro' || (this.bf && this.bf.invulnerable(f))) return;
     if (by) { this.x.stats.hits++; dmg = this.x.teamHit(f, by, dmg); }
+    // B3: caught reloading, every hit on Gideon counts double
+    if (f.kind === 'boss' && this.bf && this.bf.reloading(f)) {
+      dmg *= 2; const A = f as any;
+      if ((A.x2 = (A.x2 || 0) - 1) <= 0) { A.x2 = 4; this.msg('x2', f.x + rnd(-30, 30), f.y - 140 - rnd(0, 30), '#ffd36b', 0.6); }
+      this.spark(f.x + rnd(-14, 14), f.y - rnd(50, 110), 3);
+    }
     f.hp -= dmg; f.flash = 0.12;
     // he can't be finished in town (he escapes onto the train at 40%), and on the train only the duel finishes him
     if (f.kind === 'boss' && this.bf && !this.bf.escaped) f.hp = Math.max(Math.round(FOE.boss.hp * 0.37), f.hp);
