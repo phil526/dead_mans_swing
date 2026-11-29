@@ -1,6 +1,7 @@
 // The computer-controlled partner: follows the player, picks off the nearest outlaw (aiming up, down, or kneeling on a
 // ledge), hops out of the way of bullets and dynamite, keeps up over gaps and roofs, and drops back in if left behind.
 import type { Game, Hero, Foe } from './game';
+import { isBoss } from './game';
 import type { Pad } from './input';
 import { blankPad } from './input';
 import { GROUND } from './level';
@@ -45,7 +46,7 @@ export function cpuPad(g: Game, h: Hero, dt: number): Pad {
   // ---- where to stand
   let wantX = lead ? lead.x - lead.face * 90 : h.x;
   if (tgt) {
-    const dx = tgt.x - h.x; const keep = tgt.kind === 'knife' ? 200 : tgt.kind === 'boss' ? 300 : 260;
+    const dx = tgt.x - h.x; const keep = tgt.kind === 'knife' ? 200 : isBoss(tgt) ? 300 : 260;
     const reach = h.id === 'mars' && !h.longR ? 300 : keep + 160; // Mars's shotgun is short-ranged until she finds a long barrel
     if (Math.abs(dx) < Math.min(keep, reach - 100) - 80) wantX = h.x - Math.sign(dx) * 80;
     else if (Math.abs(dx) > reach) wantX = h.x + Math.sign(dx) * 80;
@@ -80,8 +81,8 @@ export function cpuPad(g: Game, h: Hero, dt: number): Pad {
     // knife men up close: hop over them
     if (tgt.kind === 'knife' && Math.abs(dx) < 80 && Math.abs(tgt.y - h.y) < 40 && h.onGround) p.jump = true;
     // a special when it's busy
-    const crowd = g.foes.filter((f) => !f.dead && f.x > g.camX && f.x < g.camX + VW && f.kind !== 'boss').length;
-    if (h.pips >= 1 && B.spT <= 0 && (crowd >= 3 || tgt.kind === 'boss')) { p.special = true; B.spT = rnd(9, 14); }
+    const crowd = g.foes.filter((f) => !f.dead && f.x > g.camX && f.x < g.camX + VW && !isBoss(f)).length;
+    if (h.pips >= 1 && B.spT <= 0 && (crowd >= 3 || isBoss(tgt))) { p.special = true; B.spT = rnd(9, 14); }
   }
 
   // ---- dodging: bullets on a line with us, dynamite landing close

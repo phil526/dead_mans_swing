@@ -5,7 +5,7 @@ import { GROUND, BOSS_X } from './level';
 import { ART } from './assets';
 import * as sfx from './audio';
 import type { Game, Bullet, Plat } from './game';
-import { Foe } from './game';
+import { Foe, isBoss } from './game';
 
 const rnd = (a: number, b: number) => a + Math.random() * (b - a);
 const VW = 960;
@@ -36,8 +36,10 @@ export class Life {
   train = { state: 'none' as 'none' | 'arrive' | 'stop' | 'leave' | 'done', x: 0, v: 0, t: 0, cars: [] as Car[], len: 0, smoke: [] as { x: number; y: number; r: number; t: number; max: number; vx: number }[], puffT: 0, chuff: 0, scale: 1 };
   constructor(g: Game) {
     this.g = g;
+    // the hanging signs, the lamps and the trestle train belong to Coldwater Gulch's street only
+    if (g.stage > 1) { this.bg.next = 1e9; } else
     for (const [x, y, frame] of SIGNS) this.signs.push({ x, y, frame, ang: rnd(-0.05, 0.05), av: 0, hitT: 0, hits: 0, fall: 0, vy: 0, dy: 0 });
-    for (const x of LAMPS) this.lamps.push({ x, state: 'hang', y: LAMP_TOP, vy: 0, rot: 0, vr: 0, fire: 0, burn: new Map() });
+    if (g.stage === 1) for (const x of LAMPS) this.lamps.push({ x, state: 'hang', y: LAMP_TOP, vy: 0, rot: 0, vr: 0, fire: 0, burn: new Map() });
     for (const b of g.blds) {
       if (b.key === 'sheriff' || b.key === 'tower') continue; // the sheriff's window is boarded up
       for (const w of b.windows) this.wins.push({ x: w.x, y: w.y, hw: b.key === 'bank' ? 15 : 19, hh: b.key === 'bank' ? 40 : b.key === 'stable' ? 12 : 25, broken: false, seed: Math.random() * 1000, t: 0 });
@@ -62,7 +64,7 @@ export class Life {
         // the chain's snapped: it drops on whoever is underneath
         s.vy += 1900 * dt; s.dy += s.vy * dt; s.ang *= 0.96;
         const bottom = s.y + s.dy + 60;
-        for (const f of g.foes) if (!f.dead && f.kind !== 'boss' && Math.abs(f.x - s.x) < 46 && bottom > f.y - f.d.h * f.scale && bottom < f.y + 10) { g.hitFoe(f, 6, (s as any).by, 0); g.msg('LOOK OUT BELOW!', f.x, f.y - 140, '#ffd36b', 1); }
+        for (const f of g.foes) if (!f.dead && !isBoss(f) && Math.abs(f.x - s.x) < 46 && bottom > f.y - f.d.h * f.scale && bottom < f.y + 10) { g.hitFoe(f, 6, (s as any).by, 0); g.msg('LOOK OUT BELOW!', f.x, f.y - 140, '#ffd36b', 1); }
         if (bottom >= GROUND) { s.fall = 2; s.dy = GROUND - 60 - s.y; s.vy = 0; sfx.wood(true); g.shake = Math.max(g.shake, 4); g.dust(s.x, GROUND);
           for (let i = 0; i < 6; i++) g.parts.push({ x: s.x + rnd(-20, 20), y: GROUND - 10, vx: rnd(-200, 200), vy: rnd(-260, -80), life: 0.8, max: 0.8, kind: 'plank', s: rnd(4, 8), g: 1300, rot: rnd(0, 6), vr: rnd(-12, 12) }); }
         continue;
@@ -185,7 +187,7 @@ export class Life {
       if (Math.random() < 0.08) g.parts.push({ x: l.x + 13 + rnd(-10, 10), y: GROUND - 40, vx: rnd(-10, 10), vy: rnd(-50, -30), life: 1.2, max: 1.2, kind: 'smoke', s: rnd(10, 16), col: '#3a2a2a' });
       // the flames sting any outlaw who walks through them
       for (const f of g.foes) {
-        if (f.dead || f.kind === 'boss' || f.y < GROUND - 4 || Math.abs(f.x - (l.x + 13)) > 26 * (0.4 + k * 0.6)) continue;
+        if (f.dead || isBoss(f) || f.y < GROUND - 4 || Math.abs(f.x - (l.x + 13)) > 26 * (0.4 + k * 0.6)) continue;
         const last = l.burn.get(f) || -9; if (g.time - last < 0.6) continue;
         l.burn.set(f, g.time); g.hitFoe(f, 1, undefined, 0); g.msg('HOT!', f.x, f.y - 120, '#ffb040', 0.6);
       }

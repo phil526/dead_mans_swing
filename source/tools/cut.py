@@ -28,6 +28,9 @@ elif key == 'green':
 else:
     raise SystemExit('key?')
 LO, HI = 45.0, 95.0
+# a sheet whose costumes are near the key colour (burgundy, purple on magenta) needs a tighter key: --lo 150 --hi 200
+if '--lo' in args: LO = float(args[args.index('--lo') + 1])
+if '--hi' in args: HI = float(args[args.index('--hi') + 1])
 isbg = m > HI
 # crop to the picture (letterbox bars are black, not key colour)
 ys, xs = np.where(isbg)
@@ -39,6 +42,7 @@ rgb = im.copy()
 if key == 'magenta':
     mn = np.minimum(rgb[..., 0], rgb[..., 2])
     spill = np.clip(mn - rgb[..., 1] - 10, 0, None)
+    if '--lo' in args: spill *= np.clip(1 - alpha, 0, 1)  # only the soft edge, not costume colours
     rgb[..., 0] -= spill * 0.8; rgb[..., 2] -= spill * 0.8
 else:
     mx = np.maximum(rgb[..., 0], rgb[..., 2])
