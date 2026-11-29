@@ -6,13 +6,21 @@ import { drawFrame, drawFrameX, drawProp, PROP } from './sprites';
 import { GROUND } from './level';
 import type { Game, Foe } from './game';
 import type { BossFight } from './boss';
+import { BIND, bindName } from './input';
+import type { Act, Kind } from './input';
 
 const VW = 960, VH = 540;
 type TextFn = (s: string, x: number, y: number, size?: number, col?: string, align?: CanvasTextAlign, outline?: string) => void;
 
 // ---------------------------------------------------------------- Gideon's pose
-export function bossLook(bf: BossFight | null, f: Foe): { at: AtlasX | undefined; fr: number; flip: boolean } {
+export function bossLook(bf: BossFight | null, f: Foe): { at: AtlasX | undefined; fr: number; flip: boolean; sc?: number } {
   const old = ART.atlas.boss, b3 = ART.atlas.boss3; const A = f as any;
+  // B3: thumbing fresh brass into the derringers (hat on, or hatless and tattered in his last stand)
+  const rl = ART.atlas.b9;
+  if (rl && bf && A.reload > 0 && f.state === 'act' && f.onGround && f.stun <= 0) {
+    const late = A.reload < (A.reloadMax || 1.5) * 0.4;
+    return { at: rl, fr: (bf.phase3 ? 2 : 0) + (late ? 1 : 0), flip: f.face < 0, sc: bf.phase3 ? 0.96 : 1 };
+  }
   const O = (fr: number) => ({ at: old, fr, flip: f.face > 0 });
   const N = (fr: number) => (b3 ? { at: b3, fr, flip: f.face < 0 } : O(fr === 9 ? 4 : fr === 8 ? 0 : 4));
   if (f.state === 'duel') { if (f.stun > 0 || f.flash > 0.06) return O(8); return A.duelShot ? N(9) : N(8); }
@@ -88,7 +96,7 @@ export function drawBossFront(g: CanvasRenderingContext2D, gm: Game, cam: number
   // 2. tells: glint on the cards, red aim line before the derringer
   if (A.tell > 0 && !f.dead && f.state === 'act') {
     const k = 1 - A.tell / (A.tellMax || 0.6);
-    if (A.tellKind === 'shot') {
+    if (A.tellKind === 'shot' || A.tellKind === 'couple') {
       (A.aims || []).forEach((a: { x: number; y: number }, i: number) => {
         const m = bf.muzzle(f, i); const ang = Math.atan2(a.y - m.y, a.x - m.x); const x0 = m.x - cam, y0 = m.y;
         const flick = Math.floor(t * 24) % 2 ? 1 : 0.6;
@@ -103,6 +111,17 @@ export function drawBossFront(g: CanvasRenderingContext2D, gm: Game, cam: number
       g.beginPath(); for (let i = 0; i < 8; i++) { const r = i % 2 ? s * 0.22 : s; const a = (i / 8) * Math.PI * 2; g.lineTo(Math.cos(a) * r, Math.sin(a) * r); } g.closePath(); g.fill(); g.restore();
       g.fillStyle = `rgba(255,240,180,${0.25 * k})`; g.beginPath(); g.arc(hx, hy, 10 + k * 14, 0, Math.PI * 2); g.fill();
     }
+  }
+  // B3: RELOADING, with the window running down; every hit counts double while it lasts
+  if (A.reload > 0 && f.state === 'act' && !f.dead) {
+    const k = A.reload / (A.reloadMax || 1.5); const x = f.x - cam, y = f.y - (bf.phase3 ? 146 : 168);
+    const on = Math.floor(t * 8) % 2 === 0;
+    g.fillStyle = 'rgba(20,8,14,0.8)'; g.fillRect(x - 46, y - 20, 92, 30);
+    g.fillStyle = '#e8b04a'; g.fillRect(x - 46, y - 20, 92, 2);
+    g.font = '8px "Press Start 2P", monospace'; g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.fillStyle = on ? '#ffd36b' : '#fff4d0'; g.fillText('RELOADING', x, y - 9);
+    g.fillStyle = '#3a2018'; g.fillRect(x - 38, y + 1, 76, 5); g.fillStyle = '#ffd36b'; g.fillRect(x - 38, y + 1, 76 * k, 5);
+    g.fillStyle = '#7affb0'; g.font = '7px "Press Start 2P", monospace'; g.fillText('x2 DAMAGE', x, y + 17);
   }
   // dazed stars after the bell or the flood
   if (f.stun > 0.3 && f.state === 'act' && !f.dead) for (let i = 0; i < 3; i++) { const a = t * 5 + i * 2.1; const sx = f.x - cam + Math.cos(a) * 22, sy = f.y - (bf.phase3 ? 120 : 132) + Math.sin(a) * 6; g.fillStyle = '#ffd34a'; g.beginPath(); for (let k = 0; k < 10; k++) { const r = k % 2 ? 2.2 : 5.5; const b = (k / 10) * Math.PI * 2 + a; g.lineTo(sx + Math.cos(b) * r, sy + Math.sin(b) * r); } g.closePath(); g.fill(); }
@@ -138,6 +157,10 @@ export function drawChaseGround(g: CanvasRenderingContext2D, gm: Game, cam: numb
   // sagebrush and rocks streaming past
   for (let k = Math.floor(off / 90) - 1; k < (off + VW) / 90 + 1; k++) { const h = (k * 7919) % 97; const x = k * 90 - off + (h % 50); const y = GROUND + 22 + (h % 50); g.fillStyle = h % 3 ? 'rgba(80,90,40,0.6)' : 'rgba(70,35,20,0.5)'; g.fillRect(x, y, 8 + (h % 9), 3); }
   const br = drawBridge(g, gm, t);
+  // B9: the broken Silver Creek bridge coming up ahead of the runaway engine
+  const bk = brokenAt(gm, cam); const deck = bk === null ? VW + 100 : bk - BK_DECK;
+  if (bk !== null) drawBroken(g, bk, off);
+  g.save(); g.beginPath(); g.rect(0, 0, Math.max(0, Math.min(VW, deck + 24)), VH); g.clip();
   // ballast (or the bridge deck), then sleepers smeared by the speed, then the rails
   g.fillStyle = '#6a4a3a'; g.fillRect(0, GROUND - 6, VW, 20);
   if (br) { g.fillStyle = '#4a2c1c'; g.fillRect(br[0], GROUND - 6, br[1] - br[0], 14); g.fillStyle = '#7a5032'; g.fillRect(br[0], GROUND - 6, br[1] - br[0], 3); }
@@ -145,14 +168,25 @@ export function drawChaseGround(g: CanvasRenderingContext2D, gm: Game, cam: numb
   for (const [dx, a] of [[0, 1], [7, 0.35], [14, 0.18]] as [number, number][]) { g.globalAlpha = a; g.fillStyle = '#3a2216'; for (let x = -so + dx; x < VW; x += 26) g.fillRect(x, GROUND - 4, 14, 14); }
   g.globalAlpha = 1; g.fillStyle = 'rgba(160,120,90,0.35)'; for (let x = -so; x < VW; x += 26) g.fillRect(x, GROUND - 4, 14, 2);
   g.fillStyle = '#a8a8b8'; g.fillRect(0, GROUND - 5, VW, 3); g.fillStyle = '#505060'; g.fillRect(0, GROUND - 2, VW, 2);
+  g.restore();
+  if (bk !== null) drawBrokenEnd(g, bk);
   // fence posts whipping by up front (none over the canyon)
-  g.fillStyle = '#4a2a18'; for (let k = Math.floor((off * 1.4) / 300) - 1; k < (off * 1.4 + VW) / 300 + 1; k++) { const x = k * 300 - off * 1.4; if (br && x > br[0] - 10 && x < br[1]) continue; g.fillRect(x, GROUND + 30, 7, 46); }
+  g.fillStyle = '#4a2a18'; for (let k = Math.floor((off * 1.4) / 300) - 1; k < (off * 1.4 + VW) / 300 + 1; k++) { const x = k * 300 - off * 1.4; if (br && x > br[0] - 10 && x < br[1]) continue; if (bk !== null && x > bk - BK_LEN - 10) continue; g.fillRect(x, GROUND + 30, 7, 46); }
 }
 export function drawChaseTrain(g: CanvasRenderingContext2D, gm: Game, cam: number, t: number) {
   const C = gm.bf?.chase; const at = ART.atlas.train; if (!C || !at) return;
   const s = 212 / at.frames[0][3];
+  const cut = gm.bf?.cutAt || 0; const bk = brokenAt(gm, cam); const Rn = gm.bf?.run;
   C.cars.forEach((c, i) => {
-    const x = c.x - cam; if (x > VW + 20 || x + c.w < -20) return;
+    const x = c.x - cam; if (c.gone || x > VW + 20 || x + c.w < -20) return;
+    // B9: over the broken end the cars nose down into the canyon one after another
+    const over = bk !== null && Rn && (Rn.ph === 'bail' || Rn.ph === 'crash') ? x + c.w - bk : 0;
+    let tilted = false;
+    if (over > 0) {
+      const ang = Math.min(1.35, over / (c.w * 0.7)) * 0.95, drop = Math.max(0, over - c.w) * 1.6;
+      if (drop > VH) return;
+      g.save(); g.translate(bk!, GROUND); g.rotate(ang); g.translate(-bk!, -GROUND + drop); tilted = true;
+    }
     const bob = Math.sin(t * 26 + i * 1.7) * 1.2;
     g.fillStyle = 'rgba(30,10,10,0.35)'; g.fillRect(x + 4, GROUND - 6, c.w - 8, 6);
     const ca = ART.atlas.coaches;
@@ -186,8 +220,95 @@ export function drawChaseTrain(g: CanvasRenderingContext2D, gm: Game, cam: numbe
         if (p.hit > 0) { g.strokeStyle = 'rgba(230,240,255,0.85)'; g.lineWidth = 1.5; const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2 - 6; g.beginPath(); for (let k = 0; k < 6; k++) { const a = k * 1.05 + 0.3; g.moveTo(cx, cy); g.lineTo(cx + Math.cos(a) * 22, cy + Math.sin(a) * 22); } g.stroke(); }
       }
     } else drawFrame(g, at, c.frame, x + c.w / 2, GROUND - 2 + bob, true, s);
-    if (i > 0) { g.fillStyle = '#2a1a14'; g.fillRect(x - 36, GROUND - 32, 38, 6); }
+    // the coupling bar to the car behind (shot through where Gideon cut the train: a stub either side)
+    g.fillStyle = '#2a1a14';
+    if (i > 0 && i === cut) { g.fillRect(x - 12, GROUND - 32, 14, 6); g.fillStyle = '#c8a060'; g.fillRect(x - 13, GROUND - 31, 2, 4); }
+    else if (i > 0) g.fillRect(x - 36, GROUND - 32, 38, 6);
+    if (i === cut - 1) { g.fillRect(x + c.w - 2, GROUND - 32, 12, 6); g.fillStyle = '#c8a060'; g.fillRect(x + c.w + 9, GROUND - 31, 2, 4); }
+    if (tilted) g.restore();
   });
+}
+
+// ---------------------------------------------------------------- B9: the broken bridge at Silver Creek
+const BK_SC = 0.45, BK_DECK = 367, BK_LEN = 900; // painted piece scale; its unbroken deck runs this far left of the break; the canyon opens this far back
+export function brokenAt(gm: Game, cam: number): number | null {
+  const bf = gm.bf, Rn = bf?.run; if (!bf || !Rn || Rn.ph === 'wait' || Rn.ph === 'end') return null;
+  const x = bf.breakX() - cam; return x < VW + BK_LEN + 200 ? x : null;
+}
+function drawBroken(g: CanvasRenderingContext2D, bk: number, off: number) {
+  const L = Math.max(0, bk - BK_LEN), R = VW; if (L >= R) return;
+  // the drop: canyon air, the far wall, a ribbon of river far below
+  const gr = g.createLinearGradient(0, GROUND - 6, 0, VH); gr.addColorStop(0, '#8a4a3a'); gr.addColorStop(0.5, '#4a2430'); gr.addColorStop(1, '#22142a');
+  g.fillStyle = gr; g.fillRect(L, GROUND - 6, R - L, VH - GROUND + 6);
+  g.fillStyle = '#3a6a8a'; g.fillRect(L, VH - 14, R - L, 14); g.fillStyle = 'rgba(220,240,255,0.5)';
+  for (let k = Math.floor(off / 60); k < (off + VW) / 60 + 1; k++) { const x = k * 60 - off + ((k * 37) % 30); if (x > L && x < R - 14) g.fillRect(x, VH - 10 + ((k * 13) % 5), 14 + (k % 3) * 6, 2); }
+  // the near canyon lip, then the intact trestle under the deck up to the painted broken end
+  g.fillStyle = '#6a3a22'; g.beginPath(); g.moveTo(bk - BK_LEN - 30, GROUND - 6); g.lineTo(bk - BK_LEN + 40, GROUND - 6); g.lineTo(bk - BK_LEN - 10, VH); g.lineTo(bk - BK_LEN - 60, VH); g.fill();
+  const sp = ART.atlas.setpieces;
+  if (sp) {
+    const f = sp.frames[1]; const sc = 160 / f[3]; const W = f[2] * sc; const a = bk - BK_LEN + 20, b = bk - BK_DECK + 30;
+    g.save(); g.beginPath(); g.rect(Math.max(0, a), GROUND - 8, Math.max(0, b - Math.max(0, a)), VH); g.clip();
+    for (let x = a; x < b; x += W) drawFrame(g, sp, 1, x + W / 2, GROUND - 8 + 160, false, sc);
+    g.restore();
+  }
+}
+function drawBrokenEnd(g: CanvasRenderingContext2D, bk: number) {
+  const at = ART.atlas.b9big; const left = bk - BK_DECK;
+  if (at) { const f = at.frames[3]; drawFrame(g, at, 3, left + f[4] * BK_SC, GROUND - 8 + f[3] * BK_SC, false, BK_SC); return; }
+  g.fillStyle = '#4a2c1c'; g.fillRect(left, GROUND - 6, BK_DECK, 14); g.fillStyle = '#a8a8b8'; g.fillRect(left, GROUND - 5, BK_DECK, 3);
+}
+// the controller / key name for an action on this player's device
+function btn(devId: string, act: Act): string {
+  if (devId === 'touch') return act === 'fire' ? 'FIRE' : act === 'jump' ? 'JUMP' : act === 'move' ? 'ROLL' : 'SPECIAL';
+  const kind: Kind = devId === 'kbA' || devId === 'kbB' ? devId : 'pad';
+  const b = (BIND[kind][act] || [])[0]; return b === undefined ? act.toUpperCase() : bindName(b);
+}
+const ACT_WORD: Record<string, string> = { fire: 'FIRE', jump: 'JUMP', move: 'ROLL' };
+export function drawRunOverlay(g: CanvasRenderingContext2D, gm: Game, t: number, text: TextFn) {
+  const bf = gm.bf, Rn = bf?.run; if (!bf || !Rn || Rn.ph === 'wait' || Rn.ph === 'end') return;
+  // how far to the broken bridge
+  if (Rn.ph !== 'crash' && Rn.ph !== 'stopped') {
+    const D0 = 9600, k = Math.max(0, Math.min(1, 1 - Rn.R / D0)); const x0 = VW / 2 - 200, x1 = VW / 2 + 200, y = 70;
+    g.fillStyle = 'rgba(20,8,14,0.75)'; g.fillRect(x0 - 16, y - 26, x1 - x0 + 32, 44);
+    g.fillStyle = '#5a3a2a'; g.fillRect(x0, y, x1 - x0, 4); g.fillStyle = '#ff5a3a'; g.fillRect(x1 - 8, y - 8, 4, 20); g.fillRect(x1 - 1, y - 8, 4, 20);
+    const ex = x0 + (x1 - 20 - x0) * k; g.fillStyle = '#ffd36b'; g.fillRect(ex - 10, y - 8, 20, 10); g.fillRect(ex + 4, y - 14, 4, 6);
+    const yds = Math.max(0, Math.round(Rn.R / 8));
+    const urgent = Rn.ph === 'late' || Rn.R < 3200;
+    text('BRIDGE OUT  ' + yds + ' YDS', VW / 2, y - 13, 8, urgent && Math.floor(t * 8) % 2 ? '#ff5a3a' : '#ffd36b');
+  }
+  // the brake: a cut-in of the lever, the button to press, and the steps done so far
+  const at = ART.atlas.b9big;
+  if (Rn.ph === 'qte' || (Rn.ph === 'brake' && Rn.pt < 1.4)) {
+    const h = Rn.hero; const k = Rn.ph === 'qte' ? Math.min(1, Rn.pt * 5) : Math.max(0, 1 - (Rn.pt - 1) * 2.5);
+    const W = 486, H = 189, x = VW - (W + 30) * k, y = 110;
+    if (at) { const fr = Rn.ph === 'brake' ? 2 : Rn.step >= 2 ? 1 : 0; const f = at.frames[fr]; const shake = Rn.slip > 0 ? Math.sin(t * 90) * 4 : 0; g.drawImage(at.img, f[0], f[1], f[2], f[3], x + shake, y, W, H); }
+    else { g.fillStyle = '#3a2018'; g.fillRect(x, y, W, H); }
+    g.fillStyle = '#e8b04a'; g.fillRect(x, y, W, 2); g.fillRect(x, y + H - 2, W, 2);
+    if (Rn.ph === 'qte' && h) {
+      const want = Rn.seq[Rn.step]; const lab = btn(h.devId, want);
+      const bx = x + 70, by = y + H + 46; const pulse = 1 + Math.max(0, Math.sin(t * 14)) * 0.08;
+      g.fillStyle = 'rgba(20,8,14,0.85)'; g.fillRect(bx - 60, by - 34, 330, 74);
+      g.save(); g.translate(bx, by); g.scale(pulse, pulse);
+      g.fillStyle = Rn.slip > 0 ? '#ff5a3a' : '#ffd36b'; g.beginPath(); g.arc(0, 0, 28, 0, Math.PI * 2); g.fill();
+      g.strokeStyle = '#1a0d14'; g.lineWidth = 3; g.stroke(); g.restore();
+      // the window running out round the button
+      const kk = Math.max(0, Rn.win / Math.max(0.8, 1.15 - Rn.step * 0.08));
+      g.strokeStyle = '#fff4d0'; g.lineWidth = 4; g.beginPath(); g.arc(bx, by, 34, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * kk); g.stroke();
+      text(lab, bx, by + 4, lab.length > 3 ? 8 : 12, '#1a0d14');
+      text('PRESS ' + ACT_WORD[want], bx + 140, by - 10, 10, '#fff');
+      for (let i = 0; i < Rn.seq.length; i++) { g.fillStyle = i < Rn.step ? '#7affb0' : '#5a3a2a'; g.fillRect(bx + 70 + i * 34, by + 8, 26, 10); }
+    }
+  }
+  if (Rn.ph === 'go' && Math.floor(t * 3) % 2 === 0) text('GET TO THE ENGINE CAB  >>', VW / 2, VH - 70, 12, '#ffd36b');
+  if (Rn.ph === 'late') {
+    const lab = gm.heroes.filter((h) => h.alive && !h.out && h.devId !== 'cpu').map((h) => btn(h.devId, 'jump')).filter((v, i, a) => a.indexOf(v) === i).join(' / ');
+    const s = 1 + Math.max(0, Math.sin(t * 16)) * 0.1; g.save(); g.translate(VW / 2, VH - 110); g.scale(s, s);
+    text('JUMP CLEAR!  ' + lab, 0, 0, 20, Math.floor(t * 10) % 2 ? '#ff5a3a' : '#ffd36b', 'center', '#1a0d14'); g.restore();
+    text('THE LATER YOU JUMP, THE BIGGER THE BONUS', VW / 2, VH - 76, 8, '#fff');
+  }
+  // the crash: a white-hot flash as the engine hits the canyon floor
+  if (Rn.flash > 0) { g.fillStyle = `rgba(255,240,210,${Rn.flash})`; g.fillRect(0, 0, VW, VH); }
+  if (Rn.ph === 'crash' && Rn.pt > 0.6) { g.globalAlpha = Math.min(1, (Rn.pt - 0.6) * 2); text('THE 4:15 TOOK THE LONG WAY DOWN', VW / 2, 200, 14, '#ffd36b', 'center', '#1a0d14'); g.globalAlpha = 1; }
 }
 
 // ---------------------------------------------------------------- the duel's darkened street (drawn under the actors)
@@ -200,6 +321,7 @@ export function drawDim(g: CanvasRenderingContext2D, gm: Game) {
 function wrap(s: string, n: number) { const out: string[] = []; let line = ''; for (const w of s.split(' ')) { if ((line + ' ' + w).trim().length > n) { out.push(line); line = w; } else line = (line + ' ' + w).trim(); } if (line) out.push(line); return out; }
 export function drawBossOverlay(g: CanvasRenderingContext2D, gm: Game, t: number, text: TextFn) {
   const bf = gm.bf; if (!bf) return;
+  drawRunOverlay(g, gm, t, text);
   // letterbox
   if (bf.cine > 0.01) { const h = 44 * bf.cine; g.fillStyle = '#000'; g.fillRect(0, 0, VW, h); g.fillRect(0, VH - h, VW, h); }
   // dialogue
