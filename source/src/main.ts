@@ -1,12 +1,8 @@
 // DEAD MAN'S SWING: scenes, drawing and HUD. Game rules live in game.ts.
 import { VW, VH, HEROES } from './defs';
 import { ART, loadAll, AtlasX } from './assets';
-<<<<<<< HEAD
 import { Game, Hero, Foe, FOE, RIDE_K, isBoss } from './game';
 import { BOSS2_KINDS } from './boss2';
-=======
-import { Game, Hero, Foe, FOE, RIDE_K } from './game';
->>>>>>> 7d14e213ecad6bb3699ba01634090dc4b976fed2
 import { WEAPONS, BOUNTIES, DIFFS } from './extras';
 import { drawFrame, drawFrameX, silhouette, drawProp, PROP, propH } from './sprites';
 import { cpuPad } from './ai';
@@ -265,11 +261,8 @@ function drawFoe(f: Foe, cam: number) {
   // aim-down poses for outlaws shooting from roofs and balconies
   let atD: AtlasX | undefined = at, sc = f.scale; let flip = f.face > 0;
   if (f.kind === 'boss' && at) { const L = bossLook(game ? game.bf : null, f); atD = L.at || at; fr = L.fr; flip = L.flip; if (L.sc) sc = L.sc; }
-<<<<<<< HEAD
   // the stage 2 and 3 bosses are painted facing right
   if (BOSS2_KINDS.has(f.kind)) { flip = f.face < 0; sc = 1; }
-=======
->>>>>>> 7d14e213ecad6bb3699ba01634090dc4b976fed2
   // getting onto the train: riding up, standing on the saddle, the leap, hauling up over the roof edge (these frames face right)
   const bo = ART.atlas.boarders; let yOff = 0;
   if (bo && !f.dead) {
