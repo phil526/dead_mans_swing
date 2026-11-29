@@ -37,6 +37,14 @@ export const BOUNTIES: Record<string, { name: string; kind: string; reward: numb
   sombra: { name: 'LA SOMBRA', kind: 'knife', reward: 3000, hp: 9 },
   morrow: { name: 'DOC MORROW', kind: 'rifle', reward: 3000, hp: 11 },
   toro: { name: 'EL TORO', kind: 'brute', reward: 3500, hp: 30 },
+  // stage 4, Salvation Crossing
+  deacon: { name: 'DEACON GRIMES', kind: 'rifle', reward: 3500, hp: 12 },
+  hank: { name: 'HELLFIRE HANK', kind: 'knife', reward: 3500, hp: 10 },
+  bertha: { name: 'BIG BERTHA', kind: 'brute', reward: 4000, hp: 32 },
+  // stage 5, Ironhand Railhead
+  krupp: { name: 'SERGEANT KRUPP', kind: 'brute', reward: 4500, hp: 36 },
+  silk: { name: 'SILK WINTERS', kind: 'rifle', reward: 4000, hp: 13 },
+  rook: { name: 'ROOK', kind: 'knife', reward: 4000, hp: 11 },
 };
 
 export interface Keg { x: number; y: number; hp: number; dead: boolean; hitT: number }
@@ -171,7 +179,7 @@ export class Extras {
     if (f.kind === 'gatling') return this.updGatling(f, h, dt);
     if (f.kind === 'sniper') return this.updSniper(f, h, dt);
     // bounty extras on normal kinds
-    if ((A.bounty === 'kid' || A.bounty === 'sombra') && f.onGround && Math.abs(f.vx) > 0) f.x += f.vx * dt * 0.6;
+    if ((A.bounty === 'kid' || A.bounty === 'sombra' || A.bounty === 'hank' || A.bounty === 'rook') && f.onGround && Math.abs(f.vx) > 0) f.x += f.vx * dt * 0.6;
     return false;
   }
   walkTo(f: Foe, h: Hero, want: number, speed: number, dt: number) {

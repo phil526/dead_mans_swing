@@ -25,7 +25,7 @@ for (let i = 0; i < 900; i++) {
   if (s.boss) break;
   await wait(60);
 }
-console.log('boss reached', await ev(() => window.__dms.game.camX | 0));
+console.log('boss reached', await ev(() => { const g = window.__dms.game; return [g.camX | 0, g.foes.filter((f) => !f.dead).map((f) => [f.kind, f.state, f.x | 0, f.y | 0, f.fixed]), !!g.b2, g.boss && g.boss.kind, g.boss && g.boss.hp, g.heroes[0].hp]; }));
 await ev(() => { window.__dms.testInput.bot0 = {}; });
 await wait(1500); await shot('boss-intro');
 // the fight: hero stands still and shoots; log the bosses' moves

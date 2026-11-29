@@ -48,12 +48,12 @@ export interface StageDef {
   ground: [string, string, string]; far: string; night: number; boss: string; bossName: string; freed: string; lost: string;
   kegs?: number[]; music: string;
 }
-import { STAGE2, STAGE3 } from './stages';
+import { STAGE2, STAGE3, STAGE4, STAGE5 } from './stages';
 export const STAGES: StageDef[] = [
   { n: 1, name: 'STAGE 1', sub: 'COLDWATER GULCH', atlas: 'town', sky: 'sky', build: BUILD1, street: STREET1, end: END1, bossX: BOSSX1, waves: WAVES1, cover: COVER1,
     hooks: [640, 1880, 3100, 4900], ground: ['#c98a4c', '#a8653a', '#5e3020'], far: '#6a2a4c', night: 0, boss: 'boss', bossName: '"GENTLEMAN" GIDEON VANCE',
     freed: 'COLDWATER GULCH IS FREE', lost: 'THE CARTEL STILL RUNS COLDWATER GULCH', music: 'stage' },
-  STAGE2, STAGE3,
+  STAGE2, STAGE3, STAGE4, STAGE5,
 ];
 export let STAGE: StageDef = STAGES[0];
 export let BUILD = BUILD1, STREET = STREET1, LEVEL_END = END1, BOSS_X = BOSSX1, WAVES = WAVES1, COVER = COVER1;

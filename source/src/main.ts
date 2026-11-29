@@ -2,7 +2,7 @@
 import { VW, VH, HEROES } from './defs';
 import { ART, loadAll, AtlasX } from './assets';
 import { Game, Hero, Foe, FOE, RIDE_K, isBoss } from './game';
-import { BOSS2_KINDS } from './boss2';
+import { BOSS2_KINDS, BOSS_INFO } from './boss2';
 import { WEAPONS, BOUNTIES, DIFFS } from './extras';
 import { drawFrame, drawFrameX, silhouette, drawProp, PROP, propH } from './sprites';
 import { cpuPad } from './ai';
@@ -46,6 +46,9 @@ type Scene = 'loading' | 'title' | 'select' | 'game' | 'help' | 'clear' | 'contr
 let scene: Scene = 'loading'; let loadF = 0; let t = 0;
 let game: Game | null = null; let paused = false; let pauseSel = 0;
 const MENU = ['1 PLAYER', '1 PLAYER + CPU PARTNER', '2 PLAYERS', 'TEST STAGE (GOD MODE)', 'HOW TO PLAY', 'CONTROLS', 'START AT'];
+// stages unlock as you reach them (the test stage can start anywhere)
+let reached = 1; try { reached = Math.max(1, Number(localStorage.getItem('dms_reached_v1')) || 1); } catch { /* storage blocked */ }
+function reach(n: number) { if (n > reached) { reached = n; try { localStorage.setItem('dms_reached_v1', String(n)); } catch { /* storage blocked */ } } }
 let menuSel = 0; const MY0 = 418, MDY = 17; let stageSel = 1; let endT = 0; let endScores: [string, number][] = []; let cpuMode = false;
 let testStage = false; let need = 1;
 type SelP = { dev: string; cur: number; ok: boolean };
@@ -205,7 +208,7 @@ const NEW_KINDS = new Set(['shield', 'lasso', 'gatling', 'sniper']);
 const bareShield = (f: Foe) => f.kind === 'shield' && (f as any).door <= 0 && !((f as any).broke > 0) && f.state !== 'dying' && f.state !== 'dead';
 function foeAtlas(f: Foe): AtlasX | undefined {
   if (f.kind === 'boss') return ART.atlas.boss; if (f.kind === 'rider') return ART.atlas.rider;
-  if (BOSS2_KINDS.has(f.kind)) return f.kind === 'calavera' ? ART.atlas.calavera : ART.atlas.sisters;
+  if (BOSS2_KINDS.has(f.kind)) return f.kind === 'ruby' || f.kind === 'garnet' ? ART.atlas.sisters : ART.atlas[f.kind];
   if (NEW_KINDS.has(f.kind) && !bareShield(f)) return ART.atlas.outlaws2 || ART.atlas.foes;
   return ART.atlas.foes;
 }
@@ -330,11 +333,26 @@ function drawFoe(f: Foe, cam: number) {
 function boss2Glow(gm: Game, f: Foe, at: AtlasX, fr: number, x: number, y: number, flip: boolean) {
   const B = (f as any).b; if (!B || f.dead) return;
   if (gm.b2!.rage && f.state === 'act') { g.globalAlpha = 0.3 + 0.1 * Math.sin(t * 12); drawFrame(g, silhouette(at, '#ff3020'), fr, x - f.face * 5, y, flip); g.globalAlpha = 1; }
+  if (f.kind === 'thorne' && gm.b2!.vent > 0) { g.globalAlpha = 0.25 + 0.2 * Math.sin(t * 24); drawFrame(g, silhouette(at, '#ff5a2a'), fr, x, y, flip); g.globalAlpha = 1; }
   if (B.move === 'parry' && B.tell <= 0) {
     g.globalAlpha = 0.45 + 0.25 * Math.sin(t * 20); drawFrame(g, silhouette(at, '#ff7ad0'), fr, x, y - 2, flip, 1.04); g.globalAlpha = 1;
     g.fillStyle = '#ffd6f0'; star(x + f.face * 30, y - 84, 5 + Math.sin(t * 30) * 2, t * 8); g.fill();
   }
   if (B.move && B.tell > 0) { g.fillStyle = '#ffd36b'; star(x, y - f.d.h - 22, 6 + Math.sin(t * 40) * 2, t * 10); g.fill(); g.strokeStyle = '#a0600a'; g.lineWidth = 1; g.stroke(); }
+}
+// Ezekiel's sermon: the ground glows and cracks where a column of fire is about to burst up
+function drawPillars(gm: Game, cam: number) {
+  for (const P of gm.b2!.pillars) {
+    const x = P.x - cam; if (P.t >= P.warn) {
+      const k = Math.min(1, (P.t - P.warn) / 0.12) * Math.min(1, (P.warn + P.burn - P.t) / 0.2);
+      const gr = g.createLinearGradient(0, GROUND - 190, 0, GROUND); gr.addColorStop(0, 'rgba(255,120,30,0)'); gr.addColorStop(0.4, `rgba(255,140,40,${0.55 * k})`); gr.addColorStop(1, `rgba(255,230,120,${0.85 * k})`);
+      g.fillStyle = gr; g.fillRect(x - 30, GROUND - 190, 60, 192); continue;
+    }
+    if (P.t < 0) continue;
+    const k = P.t / P.warn; const pulse = 0.5 + 0.5 * Math.sin(t * 30);
+    g.fillStyle = `rgba(255,${120 + 80 * pulse},40,${0.25 + 0.45 * k})`; g.beginPath(); g.ellipse(x, GROUND + 2, 30 + 8 * k, 6 + 2 * k, 0, 0, Math.PI * 2); g.fill();
+    g.strokeStyle = `rgba(255,220,120,${0.4 + 0.5 * k})`; g.lineWidth = 2; g.beginPath(); g.moveTo(x - 22, GROUND); g.lineTo(x - 6, GROUND - 4); g.lineTo(x + 4, GROUND + 1); g.lineTo(x + 20, GROUND - 3); g.stroke();
+  }
 }
 // low sun on the right: a thin orange rim on everyone's sun-facing side during the ride and the train chase
 function rimK(gm: Game): number { const bf = gm.bf; return bf && (bf.ride || bf.chase) ? Math.max(0, 0.5 - bf.scen.dusk * 0.42) : 0; }
@@ -649,8 +667,8 @@ function drawHUD(gm: Game) {
   const s = Math.floor(gm.time); text(Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'), VW / 2 - 40, 46, 10, '#ffd36b');
   const px = VW / 2 + 40, py = 6; g.fillStyle = '#e8d2a0'; g.fillRect(px, py, 42, 52); g.strokeStyle = '#5a3a20'; g.lineWidth = 2; g.strokeRect(px, py, 42, 52);
   text('WANTED', px + 21, py + 11, 5, '#5a1a10', 'center', '');
-  const bat = STAGE.boss === 'boss' ? ART.atlas.boss : STAGE.boss === 'sisters' ? ART.atlas.sisters : ART.atlas.calavera; if (bat) { const f = bat.frames[0]; g.save(); g.beginPath(); g.rect(px + 5, py + 14, 32, 26); g.clip(); g.drawImage(bat.img, f[0] + f[4] - 20, f[1], 40, 34, px + 5, py + 14, 32, 27); g.restore(); if (gm.boss && (gm.b2 ? gm.b2.done : gm.boss.dead)) { g.strokeStyle = '#c0182a'; g.lineWidth = 3; g.beginPath(); g.moveTo(px + 6, py + 16); g.lineTo(px + 36, py + 40); g.moveTo(px + 36, py + 16); g.lineTo(px + 6, py + 40); g.stroke(); } }
-  text(STAGE.n === 1 ? '$5,000' : STAGE.n === 2 ? '$8,000' : '$10,000', px + 21, py + 49, 5, '#5a1a10', 'center', '');
+  const bat = STAGE.boss === 'boss' ? ART.atlas.boss : ART.atlas[STAGE.boss]; if (bat) { const f = bat.frames[0]; g.save(); g.beginPath(); g.rect(px + 5, py + 14, 32, 26); g.clip(); g.drawImage(bat.img, f[0] + f[4] - 20, f[1], 40, 34, px + 5, py + 14, 32, 27); g.restore(); if (gm.boss && (gm.b2 ? gm.b2.done : gm.boss.dead)) { g.strokeStyle = '#c0182a'; g.lineWidth = 3; g.beginPath(); g.moveTo(px + 6, py + 16); g.lineTo(px + 36, py + 40); g.moveTo(px + 36, py + 16); g.lineTo(px + 6, py + 40); g.stroke(); } }
+  text(STAGE.boss === 'boss' ? '$5,000' : BOSS_INFO[STAGE.boss].reward, px + 21, py + 49, 5, '#5a1a10', 'center', '');
   const BB = gm.x.bounty;
   if (BB) {
     const bx = VW / 2 - 66, B = BOUNTIES[BB.key]; const py = 70; g.fillStyle = '#e8d2a0'; g.fillRect(bx, py, 132, 52); g.strokeStyle = '#c0182a'; g.lineWidth = 2; g.strokeRect(bx, py, 132, 52);
@@ -693,6 +711,7 @@ function drawGame(gm: Game) {
   }
   drawDim(g, gm);
   if (!chase) drawKegs(gm, cam);
+  if (gm.b2) drawPillars(gm, cam);
   drawPickups(gm, cam);
   for (const f of gm.foes) if (f.dead) drawFoe(f, cam);
   for (const f of gm.foes) if (!f.dead) drawFoe(f, cam);
@@ -735,6 +754,7 @@ function updateTitle(devs: Device[]) {
   if (menuSel === 4) { scene = 'help'; return; }
   if (menuSel === 5) { openControls('title'); return; }
   if (menuSel === 6) { stageSel = stageSel % STAGES.length + 1; return; }
+  if (menuSel !== 3 && stageSel > reached) stageSel = reached;
   testStage = menuSel === 3; need = menuSel === 2 ? 2 : 1; cpuMode = menuSel === 1;
   sel = [{ dev: devId, cur: 0, ok: false }]; selGo = -1; scene = 'select';
 }
@@ -744,7 +764,7 @@ function drawTitle() {
   if (im) { const w = VW, h = (im.height / im.width) * w; g.drawImage(im, 0, 0, w, h); const gr = g.createLinearGradient(0, h - 90, 0, h); gr.addColorStop(0, 'rgba(18,8,16,0)'); gr.addColorStop(1, 'rgba(18,8,16,1)'); g.fillStyle = gr; g.fillRect(0, h - 90, w, 90); }
   text('THE HALCYON TERRITORY, 1889', VW / 2, 398, 9, '#e8b04a');
   MENU.forEach((m0, i) => {
-    const m = i === 6 ? '< START AT: ' + STAGES[stageSel - 1].name + '  ' + STAGES[stageSel - 1].sub + ' >' : m0;
+    const m = i === 6 ? '< START AT: ' + STAGES[stageSel - 1].name + '  ' + STAGES[stageSel - 1].sub + (stageSel > reached ? '  (TEST STAGE ONLY)' : '') + ' >' : m0;
     const y = MY0 + i * MDY; const on = i === menuSel;
     if (on) { g.fillStyle = 'rgba(232,176,74,0.16)'; g.fillRect(VW / 2 - 190, y - 13, 380, 17); text('>', VW / 2 - 176, y, 11, '#ffd36b'); }
     text(m, VW / 2, y, 11, on ? '#ffd36b' : '#d8c0a0');
@@ -772,8 +792,9 @@ function drawHelp() {
     'FIRE UP CLOSE = PISTOL-WHIP. WHIP A KNIFE MAN AS HE LUNGES TO COUNTER.',
     'CHAIN KILLS FOR A COMBO MULTIPLIER. RED KEGS BLOW UP. SHOOT SIGNS DOWN.',
     'WANTED OUTLAWS RIDE OFF IF YOU ARE TOO SLOW. IN CO-OP, PICK YOUR PARTNER UP.',
+    'FIVE STAGES, FIVE BOSSES. REACH A STAGE ONCE AND YOU CAN START THERE (START AT).',
   ];
-  tips.forEach((s, i) => text(s, VW / 2, 290 + i * 20, 8, '#d8c0a0'));
+  tips.forEach((s, i) => text(s, VW / 2, 284 + i * 20, 8, '#d8c0a0'));
   text('PRESS FIRE', VW / 2, VH - 24, 10, Math.floor(t * 2) % 2 ? '#ffd36b' : '#7a6050');
 }
 // ---------------------------------------------------------------- controls (remap) screen
@@ -913,6 +934,7 @@ function drawSelect() {
   else text('LEFT / RIGHT: HUNTER   UP / DOWN: DIFFICULTY   FIRE: CONFIRM   JUMP: BACK', VW / 2, VH - 24, 8, '#c9a080');
 }
 function startGame(stage = stageSel) {
+  reach(stage);
   const ids = sel.map((s) => IDS[s.cur]);
   if (cpuMode && ids.length === 1) ids.push(ids[0] === 'deuce' ? 'mars' : 'deuce');
   game = new Game(ids, diffSel, stage); contLeft = DIFFS[diffSel].conts;
@@ -928,6 +950,7 @@ function startGame(stage = stageSel) {
 function nextStage(old: Game) {
   const ids = old.heroes.map((h) => h.id);
   const gm = new Game(ids, old.x.diff, old.stage + 1);
+  reach(old.stage + 1);
   gm.heroes.forEach((h, i) => { const o = old.heroes[i]; h.devId = o.devId; h.score = o.score; h.lives = Math.max(1, o.lives); h.kills = o.kills; h.pips = o.pips; h.out = false; });
   gm.god = old.god; game = gm; paused = false; contT = 0; overT = 0; bossMusic = false; scene = 'game';
   sfx.music(STAGE.music);
@@ -1163,7 +1186,7 @@ function updateClear(devs: Device[], dt: number) {
   if (clearT > 2.5 && (tap || devs.some((d) => d.pad.fireP || d.pad.startP))) {
     tap = null; sfx.chime('menuOk');
     const gm = game!;
-    if (gm.stage < STAGES.length) nextStage(gm); else { endScores = gm.heroes.map((h) => [h.def.name, h.score]); scene = 'ending'; endT = 0; sfx.music('title'); }
+    if (gm.stage < STAGES.length) nextStage(gm); else { endScores = gm.heroes.map((h) => [h.def.name, h.score]); scene = 'ending'; endT = 0; endStamps = 0; sfx.music('title'); }
   }
 }
 function drawClear(gm: Game) {
@@ -1192,25 +1215,76 @@ function drawClear(gm: Game) {
     g.globalAlpha = k; text(G.L, gx, 440, sz, col); g.globalAlpha = 1;
     if (!gradeStamp) { gradeStamp = true; sfx.stamp(); }
   }
-  if (clearT > 2.5) text(gm.stage < STAGES.length ? 'PRESS FIRE FOR ' + STAGES[gm.stage].name + ': ' + STAGES[gm.stage].sub : 'THE FRONTIER IS FREE! PRESS FIRE', VW / 2, VH - 30, 9, Math.floor(t * 2) % 2 ? '#ffd36b' : '#a08070');
+  if (clearT > 2.5) text(gm.stage < STAGES.length ? 'PRESS FIRE FOR ' + STAGES[gm.stage].name + ': ' + STAGES[gm.stage].sub : 'THE TERRITORY IS FREE! PRESS FIRE', VW / 2, VH - 30, 9, Math.floor(t * 2) % 2 ? '#ffd36b' : '#a08070');
 }
 
-// ---------------------------------------------------------------- the end of the run (after stage 3)
+// ---------------------------------------------------------------- the end of the run (after the last stage)
+// The five wanted posters get their BROUGHT IN stamps one by one, then the epilogue and the credits roll.
+const POSTERS: [string, number[], string, string][] = [
+  ['boss', [0], '"GENTLEMAN" GIDEON VANCE', '$5,000'], ['sisters', [0, 8], 'THE ASHFORD SISTERS', '$8,000'], ['calavera', [0], 'SENORA CALAVERA', '$10,000'],
+  ['ezekiel', [0], 'BROTHER EZEKIEL COLE', '$15,000'], ['thorne', [0], 'COLONEL AUGUSTUS THORNE', '$50,000'],
+];
+const EPILOGUE = [
+  'THE IRON ARM FELL SILENT AT DAWN.',
+  'WITH THE IRONHAND CARTEL BROKEN, THE TRAINS RUN FOR THE TOWNS AGAIN,',
+  'NOT FOR THE COLONEL\'S POCKET.',
+  'DEUCE PAID OFF HIS TAB AT THE VELVET SPUR. MARS BOUGHT A BETTER HAT.',
+  'NOBODY IN THE HALCYON TERRITORY HAS SEEN THEM SINCE.',
+  'BUT THERE\'S ALWAYS ANOTHER BOUNTY.',
+];
+const CREDITS: [string, string][] = [
+  ['DEAD MAN\'S SWING', ''], ['', ''], ['A GAME BY', 'PHILIP'], ['', ''], ['CHARACTER AND WORLD ART', 'PAINTED WITH CHATGPT'], ['CODE, MUSIC AND SOUND', 'BUILT WITH CLAUDE'],
+  ['VOICES', 'HIGGSFIELD'], ['', ''], ['STARRING', ''], ['JONAH "DEUCE" CALLOWAY', 'TWIN NICKEL REVOLVERS'], ['MARISOL "MARS" VEGA', 'LEVER-ACTION RIFLE'], ['', ''],
+  ['THE MOST WANTED', ''], ['GIDEON VANCE', 'COLDWATER GULCH'], ['RUBY AND GARNET ASHFORD', 'BLACKPOWDER RIDGE'], ['SENORA CALAVERA', 'MISSION DEL ROSARIO'],
+  ['BROTHER EZEKIEL COLE', 'SALVATION CROSSING'], ['COLONEL AUGUSTUS THORNE', 'IRONHAND RAILHEAD'], ['', ''], ['THANKS FOR PLAYING', ''],
+];
+let endStamps = 0;
+const END_POST = 1.2 + POSTERS.length * 0.9 + 1.5, END_EPI = END_POST + EPILOGUE.length * 1.6 + 2, END_ROLL = END_EPI + (VH + 40 + CREDITS.length * 44) / 42 + 4.5; // THE END comes up once the roll has cleared the screen
 function updateEnding(devs: Device[], dt: number) {
   endT += dt;
-  if (endT > 3 && (tap || devs.some((d) => d.pad.fireP || d.pad.startP))) { tap = null; scene = 'title'; game = null; sfx.chime('menuOk'); }
+  const press = tap || devs.some((d) => d.pad.fireP || d.pad.startP); tap = null;
+  if (!press || endT < 2) return;
+  // fire skips ahead a section; after the credits it goes back to the title
+  if (endT < END_POST) endT = END_POST; else if (endT < END_EPI) endT = END_EPI; else if (endT < END_ROLL - 2) endT = END_ROLL - 2;
+  else { scene = 'title'; game = null; sfx.chime('menuOk'); sfx.music('title'); }
 }
 function drawEnding() {
   drawSky(endT * 30);
-  const im = ART.img.title; if (im) { g.globalAlpha = 0.5; const w = VW, h = (im.height / im.width) * w; g.drawImage(im, 0, 0, w, h); g.globalAlpha = 1; }
-  g.fillStyle = 'rgba(14,6,12,0.6)'; g.fillRect(0, 0, VW, VH);
-  const k = Math.min(1, endT / 1.2); g.globalAlpha = k;
-  text('THE HALCYON TERRITORY IS FREE', VW / 2, 120, 20, '#ffd36b');
-  text('GIDEON VANCE, THE ASHFORD SISTERS AND SENORA CALAVERA ARE BEHIND BARS', VW / 2, 160, 8, '#d8c0a0');
-  endScores.forEach(([n, sc], i) => { if (endT > 1 + i * 0.5) text(n + '   ' + money(sc), VW / 2, 240 + i * 40, 16, '#fff'); });
-  if (endT > 2.2) text('THANKS FOR PLAYING', VW / 2, 380, 14, '#7affb0');
-  if (endT > 3) text('PRESS FIRE', VW / 2, VH - 40, 10, Math.floor(t * 2) % 2 ? '#ffd36b' : '#a08070');
-  g.globalAlpha = 1;
+  g.fillStyle = 'rgba(14,6,12,0.55)'; g.fillRect(0, 0, VW, VH);
+  if (endT < END_POST) {
+    text('THE MOST WANTED', VW / 2, 70, 22, '#ffd36b');
+    POSTERS.forEach(([at, frs, name, reward], i) => {
+      const cx = 110 + i * 185, top = 120; const A = ART.atlas[at];
+      g.fillStyle = '#e8d2a0'; g.fillRect(cx - 80, top, 160, 250); g.strokeStyle = '#5a3a20'; g.lineWidth = 3; g.strokeRect(cx - 80, top, 160, 250);
+      text('WANTED', cx, top + 24, 12, '#5a1a10', 'center', '');
+      if (A) frs.forEach((fr, k) => { const f = A.frames[fr]; const s = Math.min(1, 150 / f[3]); drawFrame(g, A, fr, cx + (frs.length > 1 ? (k ? 26 : -26) : 0), top + 190, at === 'boss', s); });
+      g.fillStyle = '#5a1a10'; text(name.length > 16 ? name.split(' ').slice(-2).join(' ') : name, cx, top + 214, 6, '#3a1a10', 'center', '');
+      text(reward, cx, top + 236, 9, '#5a1a10', 'center', '');
+      const st = endT - (1.2 + i * 0.9);
+      if (st > 0) {
+        const k = Math.min(1, st * 5); const sz = 1 + (1 - k) * 1.5;
+        if (endStamps <= i) { endStamps = i + 1; sfx.stamp(); }
+        g.save(); g.translate(cx, top + 130); g.rotate(-0.25); g.scale(sz, sz); g.globalAlpha = k;
+        g.strokeStyle = '#c0182a'; g.lineWidth = 4; g.strokeRect(-70, -22, 140, 44); text('BROUGHT IN', 0, 8, 12, '#c0182a', 'center', ''); g.restore(); g.globalAlpha = 1;
+      }
+    });
+    return;
+  }
+  if (endT < END_EPI) {
+    text('THE HALCYON TERRITORY IS FREE', VW / 2, 110, 20, '#ffd36b');
+    EPILOGUE.forEach((line, i) => { const a = Math.min(1, (endT - END_POST - i * 1.6) / 0.8); if (a <= 0) return; g.globalAlpha = a; text(line, VW / 2, 190 + i * 36, 10, '#f0e0c8'); g.globalAlpha = 1; });
+    endScores.forEach(([n, sc], i) => text(n + '   ' + money(sc), VW / 2 + (endScores.length > 1 ? (i ? 200 : -200) : 0), 450, 12, '#7affb0'));
+    return;
+  }
+  // the credits roll up the screen
+  const y0 = VH + 20 - (endT - END_EPI) * 42;
+  CREDITS.forEach(([a, b], i) => {
+    const y = y0 + i * 44; if (y < -20 || y > VH + 20) return;
+    if (!b) text(a, VW / 2, y, i === 0 ? 24 : 13, i === 0 ? '#ffd36b' : '#e8b04a');
+    else { text(a, VW / 2 - 20, y, 10, '#d8c0a0', 'right'); text(b, VW / 2 + 20, y, 10, '#fff', 'left'); }
+  });
+  if (endT > END_ROLL - 4) { const a = Math.min(1, (endT - (END_ROLL - 4)) / 1.5); g.globalAlpha = a; text('THE END', VW / 2, VH / 2, 34, '#ffd36b'); g.globalAlpha = 1; }
+  if (endT > END_ROLL - 2) text('PRESS FIRE', VW / 2, VH - 40, 10, Math.floor(t * 2) % 2 ? '#ffd36b' : '#a08070');
 }
 
 // ---------------------------------------------------------------- loop
