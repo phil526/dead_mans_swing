@@ -14,6 +14,8 @@ let lastKey: string | null = null;
 const navQ: string[] = [];
 // raw key presses for the Controls screen, so it can always be driven with arrows / Enter / Escape whatever the bindings
 export function takeNav(): string[] { const o = navQ.slice(); navQ.length = 0; return o; }
+// Edge on the Xbox: raw controller input instead of the cursor and arrow keys (ignored by every other browser)
+try { (navigator as any).gamepadInputEmulation = 'gamepad'; } catch { /* read-only here */ }
 export const padCount = () => (navigator.getGamepads ? Array.from(navigator.getGamepads()).filter((g) => g && g.connected).length : 0);
 addEventListener('keydown', (e) => {
   if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(e.code)) e.preventDefault();
