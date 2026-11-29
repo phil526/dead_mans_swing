@@ -2,7 +2,8 @@
 // lasso man, Gatling cart, rooftop sniper), explosive powder kegs + falling signs, co-op revive and team-ups,
 // difficulty, and the numbers behind the end-of-stage grade.
 import type { Game, Hero, Foe, Bullet } from './game';
-import { GROUND } from './level';
+import { isBoss } from './game';
+import { GROUND, STAGE } from './level';
 import * as sfx from './audio';
 
 const VW = 960;
@@ -28,6 +29,14 @@ export const BOUNTIES: Record<string, { name: string; kind: string; reward: numb
   kid: { name: 'QUICKFOOT KID', kind: 'knife', reward: 2500, hp: 7 },
   sal: { name: 'SNAKE-EYE SAL', kind: 'rifle', reward: 2000, hp: 9 },
   jim: { name: 'BIG JIM BURROWS', kind: 'brute', reward: 3000, hp: 26 },
+  // stage 2, Blackpowder Ridge
+  dusty: { name: 'DUSTY McGRAW', kind: 'bomb', reward: 2500, hp: 9 },
+  pete: { name: 'PICKAXE PETE', kind: 'brute', reward: 3000, hp: 28 },
+  lou: { name: 'LUCKY LOU', kind: 'rifle', reward: 2500, hp: 10 },
+  // stage 3, Mission del Rosario
+  sombra: { name: 'LA SOMBRA', kind: 'knife', reward: 3000, hp: 9 },
+  morrow: { name: 'DOC MORROW', kind: 'rifle', reward: 3000, hp: 11 },
+  toro: { name: 'EL TORO', kind: 'brute', reward: 3500, hp: 30 },
 };
 
 export interface Keg { x: number; y: number; hp: number; dead: boolean; hitT: number }
@@ -42,7 +51,7 @@ export class Extras {
   constructor(g: Game, diff: number) {
     this.g = g; this.diff = diff; this.D = DIFFS[diff];
     // red powder kegs along the street: two shots and they go up, taking any outlaws nearby with them
-    for (const x of [1250, 2300, 3420, 4560]) this.kegs.push({ x, y: GROUND - 26, hp: 2, dead: false, hitT: 0 });
+    for (const x of g.stage > 1 && STAGE.kegs ? STAGE.kegs : [1250, 2300, 3420, 4560]) this.kegs.push({ x, y: GROUND - 26, hp: 2, dead: false, hitT: 0 });
   }
   after(t: number, fn: () => void) { this.later.push({ t, fn }); }
 
@@ -127,7 +136,7 @@ export class Extras {
     const g = this.g;
     let best: Foe | null = null, bd = 1e9;
     for (const f of g.foes) {
-      if (f.dead || f.kind === 'boss' || f.kind === 'rider' || f.kind === 'gatling' || f.state === 'window' || f.state === 'door' || f.fade < 0.5) continue;
+      if (f.dead || isBoss(f) || f.kind === 'rider' || f.kind === 'gatling' || f.state === 'window' || f.state === 'door' || f.fade < 0.5) continue;
       const dx = (f.x - h.x) * h.face; const dy = Math.abs(f.y - h.y);
       const reach = f.kind === 'knife' ? 78 : 58;
       if (dx > -12 && dx < reach && dy < 50 && dx < bd) { bd = dx; best = f; }
@@ -162,7 +171,7 @@ export class Extras {
     if (f.kind === 'gatling') return this.updGatling(f, h, dt);
     if (f.kind === 'sniper') return this.updSniper(f, h, dt);
     // bounty extras on normal kinds
-    if (A.bounty === 'kid' && f.onGround && Math.abs(f.vx) > 0) f.x += f.vx * dt * 0.6;
+    if ((A.bounty === 'kid' || A.bounty === 'sombra') && f.onGround && Math.abs(f.vx) > 0) f.x += f.vx * dt * 0.6;
     return false;
   }
   walkTo(f: Foe, h: Hero, want: number, speed: number, dt: number) {

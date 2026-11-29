@@ -2,7 +2,8 @@ import { VW, VH, HEROES, HeroDef } from './defs';
 import { ART, AtlasX } from './assets';
 import { drawFrame, drawFrameX, silhouette } from './sprites';
 import { Pad, blankPad, rumble } from './input';
-import { GROUND, BUILD, STREET, WAVES, LEVEL_END, BOSS_X, Spawn, COVER } from './level';
+import { GROUND, BUILD, STREET, WAVES, LEVEL_END, BOSS_X, Spawn, COVER, STAGE, setStage } from './level';
+import { Boss2, BOSS2_KINDS } from './boss2';
 import * as sfx from './audio';
 import { Life } from './life';
 import { BossFight } from './boss';
@@ -51,6 +52,10 @@ const FOE: Record<string, { hp: number; score: number; walk: number[]; aim: numb
   gatling: { hp: 22, score: 800, walk: [8], aim: 9, alt: 8, hit: 8, dead: 10, speed: 0, w: 120, h: 100 },
   sniper: { hp: 2, score: 300, walk: [11], aim: 11, alt: 11, hit: 11, dead: 11, speed: 0, w: 120, h: 44 },
   boss: { hp: 110, score: 5000, walk: [1, 2], aim: 4, alt: 3, hit: 8, dead: 10, speed: 150, w: 44, h: 118 },
+  // stage 2: the Ashford Sisters (frames are in boss2.ts), stage 3: Senora Calavera
+  ruby: { hp: 85, score: 4000, walk: [1, 2], aim: 4, alt: 3, hit: 6, dead: 7, speed: 170, w: 40, h: 112 },
+  garnet: { hp: 85, score: 4000, walk: [1, 2], aim: 4, alt: 3, hit: 6, dead: 7, speed: 170, w: 40, h: 112 },
+  calavera: { hp: 170, score: 10000, walk: [1, 2], aim: 3, alt: 4, hit: 8, dead: 9, speed: 210, w: 38, h: 116 },
 };
 export class Foe {
   kind: string; x: number; y: number; vx = 0; vy = 0; face = -1; hp: number; state = 'enter'; st = 0; cd: number; anim = 0;
@@ -61,6 +66,9 @@ export class Foe {
   get dead() { return this.state === 'dying' || this.state === 'dead'; }
 }
 
+// Gideon (kind 'boss') and the later stages' bosses
+export const isBoss = (f: Foe) => f.kind === 'boss' || BOSS2_KINDS.has(f.kind);
+
 // ---------------------------------------------------------------- the game
 export class Game {
   heroes: Hero[] = []; foes: Foe[] = []; bullets: Bullet[] = []; parts: Part[] = []; pickups: Pickup[] = [];
@@ -69,18 +77,19 @@ export class Game {
   time = 0; shake = 0; slowmo = 0; freeze = 0; flashT = 0; banner: { text: string; sub: string; t: number } | null = null;
   boss: Foe | null = null; bossIntro = 0; cleared = false; clearT = 0; over = false; overT = 0; god = false;
   msgs: { text: string; t: number; x: number; y: number; col: string }[] = [];
-  life: Life; bf: BossFight | null = null; xMax = LEVEL_END - 20; rdt = 0; x: Extras;
-  constructor(ids: ('deuce' | 'mars')[], diff = 1) {
+  life: Life; bf: BossFight | null = null; b2: Boss2 | null = null; xMax = LEVEL_END - 20; rdt = 0; x: Extras; stage = 1;
+  constructor(ids: ('deuce' | 'mars')[], diff = 1, stage = 1) {
+    setStage(stage); this.stage = STAGE.n; this.xMax = LEVEL_END - 20;
     this.x = new Extras(this, diff);
     this.buildLevel();
     this.life = new Life(this);
     ids.forEach((id, i) => { const h = new Hero(id, 120 + i * 70, i); h.maxHp = h.hp = this.x.D.hp; this.heroes.push(h); });
-    this.banner = { text: 'STAGE 1', sub: 'COLDWATER GULCH', t: 3.2 };
+    this.banner = { text: STAGE.name, sub: STAGE.sub, t: 3.2 };
   }
   addHero(id: 'deuce' | 'mars') { const h = new Hero(id, this.camX + 80, this.heroes.length); h.maxHp = h.hp = this.x.D.hp; h.y = 0; h.vy = 0; h.onGround = false; h.inv = 2.5; this.heroes.push(h); return h; }
 
   buildLevel() {
-    const town = ART.atlas.town;
+    const town = ART.atlas[STAGE.atlas];
     for (const [key, x] of STREET) {
       const b = BUILD[key];
       let w = 360, h = 300, s = 1;
@@ -102,7 +111,7 @@ export class Game {
       this.covers.push({ x: cx, w, h, hp: kind === 'barrel' ? 4 : 3, max: kind === 'barrel' ? 4 : 3, frame, s, plat, hitT: 0 });
     }
     // lasso hooks on poles and signs along the street
-    for (const hx of [640, 1880, 3100, 4900]) this.hooks.push({ x: hx, y: GROUND - 260 });
+    for (const hx of STAGE.hooks) this.hooks.push({ x: hx, y: GROUND - 260 });
   }
   platAt(x: number, y0: number, y1: number, ignore: boolean): Plat | null {
     if (y1 >= GROUND && y0 <= GROUND + 1) return null; // ground handled separately
@@ -125,6 +134,7 @@ export class Game {
     this.updWaves(dt);
     for (const f of this.foes) if (!(this.bf && this.bf.lock && f.kind !== 'boss' && !f.dead)) this.updFoe(f, dt);
     if (this.bf) this.bf.update(dt, this.rdt);
+    if (this.b2) this.b2.update(dt);
     this.life.update(dt);
     this.foes = this.foes.filter((f) => f.state !== 'gone');
     this.updBullets(dt);
@@ -133,7 +143,7 @@ export class Game {
     this.x.update(dt);
     for (const m of this.msgs) { m.t -= dt; m.y -= dt * 40; }
     this.msgs = this.msgs.filter((m) => m.t > 0);
-    if (this.boss && (this.bf ? this.bf.done : this.boss.state === 'dead') && !this.cleared) { this.cleared = true; this.clearT = 0; sfx.fanfare(); }
+    if (this.boss && (this.bf ? this.bf.done : this.b2 ? this.b2.done : this.boss.state === 'dead') && !this.cleared) { this.cleared = true; this.clearT = 0; sfx.fanfare(); }
     if (this.cleared) this.clearT += dt;
     const living = this.heroes.filter((h) => !h.out);
     if (!living.length && this.heroes.length) { this.over = true; this.overT += dt; }
@@ -478,7 +488,7 @@ export class Game {
           f.marked = false; if (f.dead) continue;
           const m = { x: h.x + h.face * 55, y: h.y - 56 };
           this.parts.push({ x: m.x, y: m.y, vx: f.x - m.x, vy: f.y - f.d.h * 0.6 + f.popY - m.y, life: 0.25, max: 0.25, kind: 'tracer', s: 1 });
-          this.hitFoe(f, f.kind === 'boss' ? 12 : 8, h, h.face * 200); sfx.rifle(); this.flashAt(m.x, m.y, Math.sign(f.x - h.x) || 1, 0, 1.6);
+          this.hitFoe(f, isBoss(f) ? 12 : 8, h, h.face * 200); sfx.rifle(); this.flashAt(m.x, m.y, Math.sign(f.x - h.x) || 1, 0, 1.6);
         }
       }
       if (h.deadEyeT > 0.5 + h.deadEye.length * 0.09) { h.state = 'normal'; h.deadEye = []; }
@@ -513,7 +523,7 @@ export class Game {
     return true;
   }
   lassoYank(h: Hero, f: Foe) {
-    if (f.kind === 'boss') { this.hitFoe(f, 3, h, 0); f.stun = 0.5; return; }
+    if (isBoss(f)) { this.hitFoe(f, 3, h, 0); f.stun = 0.5; return; }
     if (f.kind === 'brute' || f.kind === 'rider') { this.hitFoe(f, 4, h, 0); f.stun = 1; return; }
     f.fixed = false; f.state = 'yanked'; f.st = 0; f.vx = (h.x + h.face * 50 - f.x) * 2.6; f.vy = -380; f.plat = null; f.onGround = false; f.popY = 0;
     (f as any).yanker = h;
@@ -541,6 +551,7 @@ export class Game {
     f.st += dt; f.anim += dt; f.flash = Math.max(0, f.flash - dt); f.stun = Math.max(0, f.stun - dt);
     const D = f.d;
     if (f.kind === 'boss') return this.updBoss(f, dt);
+    if (this.b2 && BOSS2_KINDS.has(f.kind)) return this.b2.updFoe(f, dt);
     if (f.state === 'dying') {
       f.vy += G * dt; f.x += f.vx * dt; f.y += f.vy * dt;
       if (f.plat && f.y <= f.plat.y + 2) f.x = clamp(f.x, f.plat.x0 + 8, f.plat.x1 - 8); // bodies stay on the roof they fell on
@@ -588,7 +599,7 @@ export class Game {
     A.down = this.downPose(f, h);
     if (f.kind === 'rifle') {
       if (f.cd <= 0 && !A.aiming) { A.aiming = 0.55; f.kneel = !f.fixed && Math.random() < 0.35; }
-      if (A.aiming) { A.aiming -= dt; f.vx = 0; if (A.aiming <= 0) { A.aiming = 0; this.foeShoot(f, h, 360); if (A.bounty === 'sal') { this.x.after(0.13, () => { if (!f.dead) this.foeShoot(f, h, 380, -0.08); }); this.x.after(0.26, () => { if (!f.dead) this.foeShoot(f, h, 380, 0.08); }); } f.cd = rnd(1.5, 2.6); A.post = 0.35; } }
+      if (A.aiming) { A.aiming -= dt; f.vx = 0; if (A.aiming <= 0) { A.aiming = 0; this.foeShoot(f, h, 360); if (A.bounty === 'sal' || A.bounty === 'lou' || A.bounty === 'morrow') { this.x.after(0.13, () => { if (!f.dead) this.foeShoot(f, h, 380, -0.08); }); this.x.after(0.26, () => { if (!f.dead) this.foeShoot(f, h, 380, 0.08); }); } f.cd = rnd(1.5, 2.6); A.post = 0.35; } }
       if (A.post) { A.post = Math.max(0, A.post - dt); if (!A.post) f.kneel = false; }
     } else if (f.kind === 'bomb') {
       if (f.cd <= 0 && !A.aiming && Math.abs(dx) < 560) { A.aiming = 0.6; }
@@ -606,7 +617,7 @@ export class Game {
       if (Math.abs(dx) < 30 && Math.abs(h.y - f.y) < 50) this.hurtHero(h, f.x);
     } else if (f.kind === 'brute') {
       if (f.cd <= 0 && !A.aiming && Math.abs(dx) < 520) A.aiming = 0.7;
-      if (A.aiming) { A.aiming -= dt; f.vx = 0; if (A.aiming <= 0) { A.aiming = 0; A.post = 0.45; if (A.bounty === 'jim' && (A.alt = !A.alt)) this.throwDynamite(f, h); else { for (const a of [-0.18, 0, 0.18]) this.foeShoot(f, h, 430, a, 'pellet'); this.shake = 4; sfx.shotgun(); } f.cd = rnd(2, 2.8); } }
+      if (A.aiming) { A.aiming -= dt; f.vx = 0; if (A.aiming <= 0) { A.aiming = 0; A.post = 0.45; if ((A.bounty === 'jim' || A.bounty === 'pete' || A.bounty === 'toro') && (A.alt = !A.alt)) this.throwDynamite(f, h); else { for (const a of [-0.18, 0, 0.18]) this.foeShoot(f, h, 430, a, 'pellet'); this.shake = 4; sfx.shotgun(); } f.cd = rnd(2, 2.8); } }
       if (A.post) A.post = Math.max(0, A.post - dt);
     }
   }
@@ -631,7 +642,7 @@ export class Game {
     const at = down >= 0 ? ART.atlas.foesdown : f.kind === 'rider' ? ART.atlas.rider : f.kind === 'boss' ? ART.atlas.boss : ART.atlas.foes;
     const D = f.d; const fr = down >= 0 ? down : f.kneel ? D.alt : D.aim;
     const ms = (down >= 4 && down <= 5 ? 1.18 : 1) * f.scale;
-    const m0 = at?.muzzle[String(fr)] || [-60, -80]; const m = [m0[0] * ms, m0[1] * ms];
+    const m0 = BOSS2_KINDS.has(f.kind) ? [-70, -86] : at?.muzzle[String(fr)] || [-60, -80]; const m = [m0[0] * ms, m0[1] * ms];
     const mx = f.x + (f.face < 0 ? m[0] : -m[0]), my = fromY ?? f.y + m[1] + f.popY;
     const tx = h.x, ty = h.y - (h.pad.y > 0.5 && h.onGround ? 40 : 70);
     let a = Math.atan2(ty - my, tx - mx) + spread;
@@ -652,6 +663,7 @@ export class Game {
   updBoss(f: Foe, dt: number) { if (this.bf) this.bf.updBoss(f, dt); }
   startBoss() {
     if (this.boss) return;
+    if (STAGE.boss !== 'boss') { this.bossIntro = 1; this.bullets = this.bullets.filter((b) => !b.foe); this.b2 = new Boss2(this, STAGE.boss); this.boss = this.b2.main; this.banner = null; return; }
     this.bossIntro = 1;
     const depot = this.blds.find((b) => b.key === 'depot');
     const roof = this.plats.find((p) => p.x0 > BOSS_X - 50 && p.y < GROUND - 100);
@@ -664,6 +676,7 @@ export class Game {
 
   hitFoe(f: Foe, dmg: number, by: Hero | undefined, kb: number) {
     if (f.dead || f.state === 'intro' || (this.bf && this.bf.invulnerable(f))) return;
+    if (this.b2 && BOSS2_KINDS.has(f.kind) && (this.b2.invulnerable(f) || this.b2.parry(f, by))) return;
     if (by) { this.x.stats.hits++; dmg = this.x.teamHit(f, by, dmg); }
     // B3: caught reloading, every hit on Gideon counts double
     if (f.kind === 'boss' && this.bf && this.bf.reloading(f)) {
@@ -675,11 +688,15 @@ export class Game {
     // he can't be finished in town (he escapes onto the train at 40%), and on the train only the duel finishes him
     if (f.kind === 'boss' && this.bf && !this.bf.escaped) f.hp = Math.max(Math.round(FOE.boss.hp * 0.37), f.hp);
     if (f.kind === 'boss' && this.bf && this.bf.chase && !this.bf.duelDone) f.hp = Math.max(1, f.hp);
-    this.freeze = Math.max(this.freeze, f.hp <= 0 ? (f.kind === 'boss' ? 0.25 : 0.075) : dmg >= 3 ? 0.05 : 0.025);
+    this.freeze = Math.max(this.freeze, f.hp <= 0 ? (isBoss(f) ? 0.25 : 0.075) : dmg >= 3 ? 0.05 : 0.025);
     if (f.kind === 'boss') {
       if (by && this.bf) this.bf.dmg(by, dmg);
       if (this.bf && f.hp > 0) this.bf.hurt(f, dmg);
       if (f.hp <= 0) { f.state = 'dying'; f.st = 0; f.vy = -300; f.vx = kb * 0.3; f.onGround = false; this.slowmo = 1.4; this.shake = 16; this.award(f, by); sfx.bossDie(); if (this.bf) this.bf.onDeath(by); } else sfx.hit('boss');
+      return;
+    }
+    if (this.b2 && BOSS2_KINDS.has(f.kind)) {
+      if (f.hp <= 0) { f.state = 'dying'; f.st = 0; f.vy = -300; f.vx = kb * 0.3; f.onGround = false; this.slowmo = 1.4; this.shake = 16; this.award(f, by); sfx.bossDie(); this.b2.onDeath(f, by); } else { sfx.hit('boss'); this.b2.hurt(f, dmg); }
       return;
     }
     if (f.hp <= 0) {
@@ -700,8 +717,8 @@ export class Game {
   }
   award(f: Foe, by?: Hero) {
     let val = f.d.score;
-    if (by && f.kind !== 'boss') { this.x.onKill(by); val = Math.round(val * this.x.mult(by)); }
-    if (by) { by.score += val; by.kills++; by.pips = Math.min(3, by.pips + (f.kind === 'boss' ? 0 : 0.2)); }
+    if (by && !isBoss(f)) { this.x.onKill(by); val = Math.round(val * this.x.mult(by)); }
+    if (by) { by.score += val; by.kills++; by.pips = Math.min(3, by.pips + (isBoss(f) ? 0 : 0.2)); }
     this.msg('$' + val + (by && by.combo >= 5 ? ' x' + this.x.mult(by).toFixed(1) : ''), f.x, f.y - f.d.h - 10, '#ffe08a', 0.9);
   }
   drop(x: number, y: number) {
@@ -762,7 +779,7 @@ export class Game {
           if (segHit(ox, oy, b.x, b.y, bx.x0 - b.r, bx.y0 - b.r, bx.x1 + b.r, bx.y1 + b.r)) {
             if (this.x.blocked(f, b)) { b.hit.add(f); if (!b.pierce || true) { b.life = 0; break; } }
             const close = b.kind === 'pellet3' ? (b.t < 0.09 ? 3 : b.t < 0.2 ? 2 : 1) : 0;
-            b.hit.add(f); this.spark(b.x, b.y, close >= 2 ? 6 : 4); this.hitFoe(f, close ? (f.kind === 'boss' ? Math.min(close, 2) : close) : b.dmg, b.owner, Math.sign(b.vx) * (close ? 120 + close * 80 : 150));
+            b.hit.add(f); this.spark(b.x, b.y, close >= 2 ? 6 : 4); this.hitFoe(f, close ? (isBoss(f) ? Math.min(close, 2) : close) : b.dmg, b.owner, Math.sign(b.vx) * (close ? 120 + close * 80 : 150));
             if (!b.pierce) { b.life = 0; break; }
           }
         }
@@ -797,7 +814,7 @@ export class Game {
     const R = 80 * s;
     if (!by) for (const h of this.heroes) if (h.alive && Math.hypot(h.x - x, h.y - 45 - y) < R) this.hurtHero(h, x);
     for (const f of this.foes) if (!f.dead && Math.hypot(f.x - x, f.y - 50 - y) < R + (f.kind === 'gatling' ? 40 : 0)) {
-      if (f.kind === 'boss') { if (by) this.hitFoe(f, 4, by, 0); continue; }
+      if (isBoss(f)) { if (by) this.hitFoe(f, 4, by, 0); continue; }
       if (f.kind === 'shield' && (f as any).door > 0) this.x.breakDoor(f);
       this.hitFoe(f, by ? 6 : 4, by, Math.sign(f.x - x) * 260);
     }

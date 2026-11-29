@@ -1,13 +1,14 @@
 // DEAD MAN'S SWING: scenes, drawing and HUD. Game rules live in game.ts.
 import { VW, VH, HEROES } from './defs';
 import { ART, loadAll, AtlasX } from './assets';
-import { Game, Hero, Foe, FOE, RIDE_K } from './game';
+import { Game, Hero, Foe, FOE, RIDE_K, isBoss } from './game';
+import { BOSS2_KINDS } from './boss2';
 import { WEAPONS, BOUNTIES, DIFFS } from './extras';
 import { drawFrame, drawFrameX, silhouette, drawProp, PROP, propH } from './sprites';
 import { cpuPad } from './ai';
 import { pollInput, initTouch, touch, testInput, Device, blankPad, Act, Kind, bindLabel, setBind, resetBinds, capture, captureReset, takeNav, padCount, BIND, bindName } from './input';
 import { skinButtons } from './buttons';
-import { GROUND, BOSS_X, WAVES } from './level';
+import { GROUND, BOSS_X, WAVES, STAGE, STAGES } from './level';
 import * as sfx from './audio';
 import { drawBgTrain, drawStreetLife, drawFolk, drawTrain } from './lifedraw';
 import { drawSceneryBack, drawSceneryFront, drawSceneryLight } from './scenery';
@@ -41,11 +42,11 @@ const touchRoot = document.getElementById('touch')!;
 initTouch(touchRoot);
 
 const FONT = '"Press Start 2P", monospace';
-type Scene = 'loading' | 'title' | 'select' | 'game' | 'help' | 'clear' | 'controls' | 'bonus';
+type Scene = 'loading' | 'title' | 'select' | 'game' | 'help' | 'clear' | 'controls' | 'bonus' | 'ending';
 let scene: Scene = 'loading'; let loadF = 0; let t = 0;
 let game: Game | null = null; let paused = false; let pauseSel = 0;
-const MENU = ['1 PLAYER', '1 PLAYER + CPU PARTNER', '2 PLAYERS', 'TEST STAGE (GOD MODE)', 'HOW TO PLAY', 'CONTROLS'];
-let menuSel = 0; const MY0 = 432, MDY = 18; let cpuMode = false;
+const MENU = ['1 PLAYER', '1 PLAYER + CPU PARTNER', '2 PLAYERS', 'TEST STAGE (GOD MODE)', 'HOW TO PLAY', 'CONTROLS', 'START AT'];
+let menuSel = 0; const MY0 = 418, MDY = 17; let stageSel = 1; let endT = 0; let endScores: [string, number][] = []; let cpuMode = false;
 let testStage = false; let need = 1;
 type SelP = { dev: string; cur: number; ok: boolean };
 let sel: SelP[] = []; let selGo = -1;
@@ -97,7 +98,7 @@ const money = (n: number) => '$' + Math.floor(n).toLocaleString('en-US');
 
 // ---------------------------------------------------------------- the world
 function drawSky(cam: number) {
-  const im = ART.img.sky;
+  const im = ART.img[STAGE.sky] || ART.img.sky;
   if (!im) { const gr = g.createLinearGradient(0, 0, 0, GROUND); gr.addColorStop(0, '#3a1a4a'); gr.addColorStop(0.6, '#ff7a2a'); gr.addColorStop(1, '#ffc46a'); g.fillStyle = gr; g.fillRect(0, 0, VW, GROUND); return; }
   const s = 0.68, w = im.width * s, h = im.height * s; const y = -58;
   let x0 = -((cam * 0.1) % (w * 2));
@@ -105,16 +106,20 @@ function drawSky(cam: number) {
     const x = x0 + k * w; if (x + w < 0) continue;
     if (k % 2) { g.save(); g.translate(x + w, y); g.scale(-1, 1); g.drawImage(im, 0, 0, w, h); g.restore(); } else g.drawImage(im, x, y, w, h);
   }
+  // the night sky's moon is drawn on its own so the mirrored sky tiles don't show two of them
+  const moon = STAGE.n === 3 ? ART.img.moon3 : null;
+  if (moon) { const ms = s * 0.9; g.drawImage(moon, 720 - cam * 0.03, 10, moon.width * ms, moon.height * ms); }
 }
 function drawFarTown(cam: number) {
-  const town = ART.atlas.town; if (!town) return;
-  const sil = silhouette(town, '#6a2a4c');
+  const town = ART.atlas[STAGE.atlas] || ART.atlas.town; if (!town) return;
+  const sil = silhouette(town, STAGE.far);
+  const nf = town.frames.length;
   g.globalAlpha = 0.55;
   const par = 0.4, span = 1300; const off = cam * par;
   const order = [3, 1, 5, 0, 7, 2, 4];
   for (let k = Math.floor(off / span) - 1; k <= Math.floor((off + VW) / span) + 1; k++) {
     let x = k * span - off;
-    for (let i = 0; i < 4; i++) { const fr = order[(k * 3 + i + 70) % order.length]; drawFrame(g, sil, fr, x + 90, GROUND - 46, false, 0.48); x += 300; }
+    for (let i = 0; i < 4; i++) { const fr = order[(k * 3 + i + 70) % order.length] % nf; drawFrame(g, sil, fr, x + 90, GROUND - 46, false, 0.48); x += 300; }
   }
   g.globalAlpha = 1;
   // telegraph poles
@@ -130,7 +135,7 @@ function drawFarTown(cam: number) {
   g.stroke();
 }
 function drawStreet(gm: Game, cam: number) {
-  const gr = g.createLinearGradient(0, GROUND - 10, 0, VH); gr.addColorStop(0, '#c98a4c'); gr.addColorStop(0.35, '#a8653a'); gr.addColorStop(1, '#5e3020');
+  const gr = g.createLinearGradient(0, GROUND - 10, 0, VH); const C = STAGE.ground; gr.addColorStop(0, C[0]); gr.addColorStop(0.35, C[1]); gr.addColorStop(1, C[2]);
   g.fillStyle = gr; g.fillRect(0, GROUND - 6, VW, VH - GROUND + 6);
   // wheel ruts and stones
   g.strokeStyle = 'rgba(80,40,20,0.35)'; g.lineWidth = 2;
@@ -145,7 +150,7 @@ function drawStreet(gm: Game, cam: number) {
   }
 }
 function drawBuildings(gm: Game, cam: number) {
-  const town = ART.atlas.town;
+  const town = ART.atlas[STAGE.atlas];
   for (const b of gm.blds) {
     const x = b.x - cam; if (x > VW + 20 || x + b.w < -20 || b.hidden) continue;
     if (town) drawFrame(g, town, b.frame, x + b.w / 2, GROUND, false, b.s);
@@ -200,11 +205,13 @@ const NEW_KINDS = new Set(['shield', 'lasso', 'gatling', 'sniper']);
 const bareShield = (f: Foe) => f.kind === 'shield' && (f as any).door <= 0 && !((f as any).broke > 0) && f.state !== 'dying' && f.state !== 'dead';
 function foeAtlas(f: Foe): AtlasX | undefined {
   if (f.kind === 'boss') return ART.atlas.boss; if (f.kind === 'rider') return ART.atlas.rider;
+  if (BOSS2_KINDS.has(f.kind)) return f.kind === 'calavera' ? ART.atlas.calavera : ART.atlas.sisters;
   if (NEW_KINDS.has(f.kind) && !bareShield(f)) return ART.atlas.outlaws2 || ART.atlas.foes;
   return ART.atlas.foes;
 }
 function foeFrame(f: Foe): number {
   const D = f.d; const A = f as any;
+  if (BOSS2_KINDS.has(f.kind) && game?.b2) return game.b2.frame(f);
   if (f.kind === 'boss') {
     if (f.state === 'dead') return 10;
     if (f.state === 'dying') return f.st < 0.5 ? 8 : f.st < 1.2 ? 9 : 10;
@@ -254,6 +261,8 @@ function drawFoe(f: Foe, cam: number) {
   // aim-down poses for outlaws shooting from roofs and balconies
   let atD: AtlasX | undefined = at, sc = f.scale; let flip = f.face > 0;
   if (f.kind === 'boss' && at) { const L = bossLook(game ? game.bf : null, f); atD = L.at || at; fr = L.fr; flip = L.flip; if (L.sc) sc = L.sc; }
+  // the stage 2 and 3 bosses are painted facing right
+  if (BOSS2_KINDS.has(f.kind)) { flip = f.face < 0; sc = 1; }
   // getting onto the train: riding up, standing on the saddle, the leap, hauling up over the roof edge (these frames face right)
   const bo = ART.atlas.boarders; let yOff = 0;
   if (bo && !f.dead) {
@@ -274,7 +283,7 @@ function drawFoe(f: Foe, cam: number) {
     if (d >= 0) { fr = d; atD = ART.atlas.foesdown; sc = (d === 4 || d === 5 ? 1.18 : 1) * f.scale; }
   }
   if (f.kind === 'gatling' && f.dead && at) { drawFrame(g, at, 10, x, f.y, f.face > 0, f.scale, Math.max(0, 1 - Math.max(0, f.st - 3) / 1.5)); return; }
-  if (f.state === 'dead' && f.kind !== 'boss' && f.st > 0.45) {
+  if (f.state === 'dead' && !isBoss(f) && f.st > 0.45) {
     // arcade death: the body flashes white, then it's gone
     // body stays visible and fades; a light white wash flickers over it quickly
     if (!at) return;
@@ -290,10 +299,11 @@ function drawFoe(f: Foe, cam: number) {
   if (!clip && f.state !== 'dead') { g.fillStyle = 'rgba(40,15,10,0.28)'; g.beginPath(); g.ellipse(x, (f.plat ? f.plat.y : GROUND) + 2, f.kind === 'rider' || f.state === 'mount' || f.state === 'mstand' ? 60 : 24, 5, 0, 0, Math.PI * 2); g.fill(); }
   const y = f.y + (f.state === 'window' ? f.popY : 0) + yOff;
   if (at) {
+    if (BOSS2_KINDS.has(f.kind) && game?.b2) boss2Glow(game, f, atD!, fr, x, y, flip);
     if (f.kind === 'boss' && f.phase && f.state === 'act') { g.globalAlpha = 0.35; drawFrame(g, silhouette(atD!, '#ff3060'), fr, x - f.face * 6, y, flip); g.globalAlpha = 1; }
     if (!f.dead && game) rim(game, atD, fr, x, y, flip, sc);
     drawFrame(g, atD!, fr, x, y, flip, sc, alpha);
-    if (f.flash > 0 && !f.dead) { g.globalAlpha = 0.55 * (f.flash / 0.12); drawFrame(g, silhouette(atD!, '#fff0b0'), fr, x, y, flip, sc); g.globalAlpha = 1; }
+    if (f.flash > 0 && !f.dead) { g.globalAlpha = (BOSS2_KINDS.has(f.kind) ? 0.28 : 0.55) * (f.flash / 0.12); drawFrame(g, silhouette(atD!, '#fff0b0'), fr, x, y, flip, sc); g.globalAlpha = 1; }
   } else { g.fillStyle = '#5a2a2a'; const b = f.box(); g.fillRect(b.x0 - cam, b.y0, b.x1 - b.x0, b.y1 - b.y0); }
   if (clip) g.restore();
   if (A.broke > 0 && f.kind === 'shield') A.broke = Math.max(0, A.broke - 1 / 60);
@@ -315,6 +325,16 @@ function drawFoe(f: Foe, cam: number) {
     const b = f.box(); const cx = x, cy = (b.y0 + b.y1) / 2 - 10; const r = 18 + Math.sin(t * 14) * 3;
     g.strokeStyle = '#ff3a3a'; g.lineWidth = 3; g.beginPath(); g.arc(cx, cy, r, 0, Math.PI * 2); g.moveTo(cx - r - 6, cy); g.lineTo(cx + r + 6, cy); g.moveTo(cx, cy - r - 6); g.lineTo(cx, cy + r + 6); g.stroke();
   }
+}
+// wind-ups flash gold over the boss before a move; Calavera's parry stance glows pink (stop shooting!), and a sister in a rage burns red
+function boss2Glow(gm: Game, f: Foe, at: AtlasX, fr: number, x: number, y: number, flip: boolean) {
+  const B = (f as any).b; if (!B || f.dead) return;
+  if (gm.b2!.rage && f.state === 'act') { g.globalAlpha = 0.3 + 0.1 * Math.sin(t * 12); drawFrame(g, silhouette(at, '#ff3020'), fr, x - f.face * 5, y, flip); g.globalAlpha = 1; }
+  if (B.move === 'parry' && B.tell <= 0) {
+    g.globalAlpha = 0.45 + 0.25 * Math.sin(t * 20); drawFrame(g, silhouette(at, '#ff7ad0'), fr, x, y - 2, flip, 1.04); g.globalAlpha = 1;
+    g.fillStyle = '#ffd6f0'; star(x + f.face * 30, y - 84, 5 + Math.sin(t * 30) * 2, t * 8); g.fill();
+  }
+  if (B.move && B.tell > 0) { g.fillStyle = '#ffd36b'; star(x, y - f.d.h - 22, 6 + Math.sin(t * 40) * 2, t * 10); g.fill(); g.strokeStyle = '#a0600a'; g.lineWidth = 1; g.stroke(); }
 }
 // low sun on the right: a thin orange rim on everyone's sun-facing side during the ride and the train chase
 function rimK(gm: Game): number { const bf = gm.bf; return bf && (bf.ride || bf.chase) ? Math.max(0, 0.5 - bf.scen.dusk * 0.42) : 0; }
@@ -496,6 +516,7 @@ function drawParts(gm: Game, cam: number) {
       case 'fire': { const r = p.s * (0.5 + k * 0.6); g.globalAlpha = Math.min(1, k * 1.8); g.fillStyle = k > 0.6 ? '#ffe27a' : k > 0.3 ? '#ff8a2a' : '#c0301a'; g.beginPath(); g.moveTo(x - r, y); g.quadraticCurveTo(x - r * 0.6, y - r * 1.6, x, y - r * 2.4); g.quadraticCurveTo(x + r * 0.6, y - r * 1.6, x + r, y); g.closePath(); g.fill(); g.globalAlpha = 1; break; }
       case 'pcard': { g.save(); g.translate(x, y); g.rotate(p.rot || 0); g.scale(Math.cos((p.rot || 0) * 1.7) * p.s, p.s); g.globalAlpha = Math.min(1, k * 2); if (!drawProp(g, ART.atlas.props, PROP.cardBack, 0, 0, 0.27)) { g.fillStyle = '#fbf4e6'; g.fillRect(-6, -8, 12, 16); g.strokeStyle = '#1a0d14'; g.lineWidth = 1; g.strokeRect(-6, -8, 12, 16); g.fillStyle = p.col || '#c0182a'; g.beginPath(); g.arc(0, 0, 2.5, 0, Math.PI * 2); g.fill(); } g.globalAlpha = 1; g.restore(); if (p.y > GROUND - 4) { p.vy = 0; p.vx *= 0.9; p.y = GROUND - 4; p.g = 0; } break; }
       case 'drop': g.globalAlpha = Math.min(1, k * 2); g.fillStyle = '#bfe6ff'; g.beginPath(); g.arc(x, y, p.s, 0, Math.PI * 2); g.fill(); g.globalAlpha = 1; break;
+      case 'petal': g.save(); g.translate(x, y); g.rotate(p.rot || 0); g.globalAlpha = Math.min(1, k * 2); g.fillStyle = (p.s | 0) % 2 ? '#e0304a' : '#ff7a9a'; g.beginPath(); g.ellipse(0, 0, p.s, p.s * 0.55, 0, 0, Math.PI * 2); g.fill(); g.globalAlpha = 1; g.restore(); break;
       case 'tracer': g.strokeStyle = `rgba(255,80,60,${k})`; g.lineWidth = 3; g.beginPath(); g.moveTo(x, y); g.lineTo(x + p.vx, y + p.vy); g.stroke(); break;
     }
   }
@@ -624,12 +645,12 @@ function drawHUD(gm: Game) {
     if (h.idx === 0 && gm.god) text('GOD', tx + dir * 150, 56, 8, '#7affb0', al);
   }
   // centre: stage, timer and the wanted poster
-  text('STAGE 1', VW / 2 - 40, 24, 10, '#fff');
+  text(STAGE.name, VW / 2 - 40, 24, 10, '#fff');
   const s = Math.floor(gm.time); text(Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'), VW / 2 - 40, 46, 10, '#ffd36b');
   const px = VW / 2 + 40, py = 6; g.fillStyle = '#e8d2a0'; g.fillRect(px, py, 42, 52); g.strokeStyle = '#5a3a20'; g.lineWidth = 2; g.strokeRect(px, py, 42, 52);
   text('WANTED', px + 21, py + 11, 5, '#5a1a10', 'center', '');
-  const bat = ART.atlas.boss; if (bat) { const f = bat.frames[0]; g.save(); g.beginPath(); g.rect(px + 5, py + 14, 32, 26); g.clip(); g.drawImage(bat.img, f[0] + f[4] - 20, f[1], 40, 34, px + 5, py + 14, 32, 27); g.restore(); if (gm.boss && gm.boss.dead) { g.strokeStyle = '#c0182a'; g.lineWidth = 3; g.beginPath(); g.moveTo(px + 6, py + 16); g.lineTo(px + 36, py + 40); g.moveTo(px + 36, py + 16); g.lineTo(px + 6, py + 40); g.stroke(); } }
-  text('$5,000', px + 21, py + 49, 5, '#5a1a10', 'center', '');
+  const bat = STAGE.boss === 'boss' ? ART.atlas.boss : STAGE.boss === 'sisters' ? ART.atlas.sisters : ART.atlas.calavera; if (bat) { const f = bat.frames[0]; g.save(); g.beginPath(); g.rect(px + 5, py + 14, 32, 26); g.clip(); g.drawImage(bat.img, f[0] + f[4] - 20, f[1], 40, 34, px + 5, py + 14, 32, 27); g.restore(); if (gm.boss && (gm.b2 ? gm.b2.done : gm.boss.dead)) { g.strokeStyle = '#c0182a'; g.lineWidth = 3; g.beginPath(); g.moveTo(px + 6, py + 16); g.lineTo(px + 36, py + 40); g.moveTo(px + 36, py + 16); g.lineTo(px + 6, py + 40); g.stroke(); } }
+  text(STAGE.n === 1 ? '$5,000' : STAGE.n === 2 ? '$8,000' : '$10,000', px + 21, py + 49, 5, '#5a1a10', 'center', '');
   const BB = gm.x.bounty;
   if (BB) {
     const bx = VW / 2 - 66, B = BOUNTIES[BB.key]; const py = 70; g.fillStyle = '#e8d2a0'; g.fillRect(bx, py, 132, 52); g.strokeStyle = '#c0182a'; g.lineWidth = 2; g.strokeRect(bx, py, 132, 52);
@@ -640,9 +661,9 @@ function drawHUD(gm: Game) {
   }
   // boss bar
   const b = gm.boss;
-  if (b && b.state !== 'dead' && !(gm.bf && gm.bf.cine > 0.5 && gm.bf.stage !== 'laststop')) {
-    const f = Math.max(0, b.hp / FOE.boss.hp); const w = 420, x = (VW - w) / 2, y = VH - 30;
-    text('"GENTLEMAN" GIDEON VANCE', VW / 2, y - 8, 9, '#ffd36b');
+  if (b && (gm.b2 ? !gm.b2.done && gm.b2.hp > 0 : b.state !== 'dead') && !(gm.bf && gm.bf.cine > 0.5 && gm.bf.stage !== 'laststop')) {
+    const f = gm.b2 ? gm.b2.hp / gm.b2.maxHp : Math.max(0, b.hp / FOE.boss.hp); const w = 420, x = (VW - w) / 2, y = VH - 30;
+    text(STAGE.bossName, VW / 2, y - 8, 9, '#ffd36b');
     g.fillStyle = '#1a0d14'; g.fillRect(x - 3, y - 3, w + 6, 16); g.fillStyle = '#4a1020'; g.fillRect(x, y, w, 10);
     g.fillStyle = b.phase ? '#ff3a5a' : '#c0182a'; g.fillRect(x, y, w * f, 10); g.fillStyle = 'rgba(255,255,255,0.35)'; g.fillRect(x, y, w * f, 3);
   }
@@ -667,7 +688,7 @@ function drawGame(gm: Game) {
     drawWreck(g, gm, cam, t, false); drawChaseTrain(g, gm, cam, t); drawWreck(g, gm, cam, t, true); drawLoose(g, gm, cam, t);
   }
   else {
-    drawSky(cam); drawBgTrain(g, gm, cam); drawFarTown(cam); drawStreet(gm, cam); drawBuildings(gm, cam); drawBossBack(g, gm, cam, t); drawStreetLife(g, gm, cam, t);
+    drawSky(cam); if (gm.stage === 1) drawBgTrain(g, gm, cam); drawFarTown(cam); drawStreet(gm, cam); drawBuildings(gm, cam); drawBossBack(g, gm, cam, t); drawStreetLife(g, gm, cam, t);
     drawTrain(g, gm, cam, t); drawFolk(g, gm, cam);
   }
   drawDim(g, gm);
@@ -682,6 +703,7 @@ function drawGame(gm: Game) {
   if (ride || chase) drawSceneryFront(g, gm, t);
   drawBullets(gm, cam); drawParts(gm, cam);
   if (ride || chase) drawSceneryLight(g, gm, cam, t);
+  if (STAGE.night && !ride && !chase) { g.fillStyle = `rgba(20,24,70,${STAGE.night})`; g.fillRect(-20, -20, VW + 40, VH + 40); }
   for (const m of gm.msgs) { g.globalAlpha = Math.min(1, m.t * 3); text(m.text, m.x - cam, m.y, 10, m.col); g.globalAlpha = 1; }
   g.restore();
   if (gm.slowmo > 0 && !gm.bf?.run) { g.fillStyle = 'rgba(120,0,20,0.12)'; g.fillRect(0, 0, VW, VH); }
@@ -703,6 +725,7 @@ function updateTitle(devs: Device[]) {
   for (const d of devs) {
     if (d.pad.upP) { menuSel = (menuSel + MENU.length - 1) % MENU.length; sfx.chime('menuMove'); }
     if (d.pad.downP) { menuSel = (menuSel + 1) % MENU.length; sfx.chime('menuMove'); }
+    if (menuSel === 6 && (d.pad.leftP || d.pad.rightP)) { stageSel = (stageSel - 1 + (d.pad.rightP ? 1 : STAGES.length - 1)) % STAGES.length + 1; sfx.chime('menuMove'); }
   }
   let pick: Device | undefined | 'tap' = devsPressed(devs, 'fireP') || devsPressed(devs, 'startP') || devsPressed(devs, 'jumpP');
   if (tap) { const i = Math.round((tap.y - MY0 + 6) / MDY); tap = null; if (i >= 0 && i < MENU.length) { menuSel = i; pick = 'tap'; } }
@@ -711,6 +734,7 @@ function updateTitle(devs: Device[]) {
   const devId = pick === 'tap' ? (touch.active ? 'touch' : 'kbA') : pick.id;
   if (menuSel === 4) { scene = 'help'; return; }
   if (menuSel === 5) { openControls('title'); return; }
+  if (menuSel === 6) { stageSel = stageSel % STAGES.length + 1; return; }
   testStage = menuSel === 3; need = menuSel === 2 ? 2 : 1; cpuMode = menuSel === 1;
   sel = [{ dev: devId, cur: 0, ok: false }]; selGo = -1; scene = 'select';
 }
@@ -718,8 +742,9 @@ function drawTitle() {
   g.fillStyle = '#120810'; g.fillRect(0, 0, VW, VH);
   const im = ART.img.title;
   if (im) { const w = VW, h = (im.height / im.width) * w; g.drawImage(im, 0, 0, w, h); const gr = g.createLinearGradient(0, h - 90, 0, h); gr.addColorStop(0, 'rgba(18,8,16,0)'); gr.addColorStop(1, 'rgba(18,8,16,1)'); g.fillStyle = gr; g.fillRect(0, h - 90, w, 90); }
-  text('THE HALCYON TERRITORY, 1889', VW / 2, 410, 9, '#e8b04a');
-  MENU.forEach((m, i) => {
+  text('THE HALCYON TERRITORY, 1889', VW / 2, 398, 9, '#e8b04a');
+  MENU.forEach((m0, i) => {
+    const m = i === 6 ? '< START AT: ' + STAGES[stageSel - 1].name + '  ' + STAGES[stageSel - 1].sub + ' >' : m0;
     const y = MY0 + i * MDY; const on = i === menuSel;
     if (on) { g.fillStyle = 'rgba(232,176,74,0.16)'; g.fillRect(VW / 2 - 190, y - 13, 380, 17); text('>', VW / 2 - 176, y, 11, '#ffd36b'); }
     text(m, VW / 2, y, 11, on ? '#ffd36b' : '#d8c0a0');
@@ -887,20 +912,29 @@ function drawSelect() {
   if (need === 2 && sel.length < 2) text('2P: PRESS FIRE ON ANOTHER PAD OR KEYBOARD (Z OR NUM 1)', VW / 2, VH - 24, 8, Math.floor(t * 2) % 2 ? '#ffd36b' : '#c9a080');
   else text('LEFT / RIGHT: HUNTER   UP / DOWN: DIFFICULTY   FIRE: CONFIRM   JUMP: BACK', VW / 2, VH - 24, 8, '#c9a080');
 }
-function startGame() {
+function startGame(stage = stageSel) {
   const ids = sel.map((s) => IDS[s.cur]);
   if (cpuMode && ids.length === 1) ids.push(ids[0] === 'deuce' ? 'mars' : 'deuce');
-  game = new Game(ids, diffSel); contLeft = DIFFS[diffSel].conts;
+  game = new Game(ids, diffSel, stage); contLeft = DIFFS[diffSel].conts;
   game.heroes.forEach((h, i) => { h.devId = sel[i] ? sel[i].dev : 'cpu'; });
   game.god = testStage;
   if (testStage) for (const h of game.heroes) h.pips = 3;
   paused = false; contT = 0; overT = 0; bossMusic = false; scene = 'game';
-  sfx.music('stage');
+  sfx.music(STAGE.music);
   const lbl = document.getElementById('movelbl'); if (lbl) lbl.textContent = game.heroes[0].def.moveName;
   (window as any).__dms.game = game;
 }
+// on to the next town: the same hunters, keeping their bounty money, lives, kills and specials
+function nextStage(old: Game) {
+  const ids = old.heroes.map((h) => h.id);
+  const gm = new Game(ids, old.x.diff, old.stage + 1);
+  gm.heroes.forEach((h, i) => { const o = old.heroes[i]; h.devId = o.devId; h.score = o.score; h.lives = Math.max(1, o.lives); h.kills = o.kills; h.pips = o.pips; h.out = false; });
+  gm.god = old.god; game = gm; paused = false; contT = 0; overT = 0; bossMusic = false; scene = 'game';
+  sfx.music(STAGE.music);
+  (window as any).__dms.game = gm;
+}
 function skipToBoss(gm: Game) {
-  gm.foes = gm.foes.filter((f) => f.kind === 'boss'); gm.pending = []; gm.waveI = WAVES.length; gm.lockWave = -1; gm.bullets = [];
+  gm.foes = gm.foes.filter((f) => isBoss(f)); gm.pending = []; gm.waveI = WAVES.length; gm.lockWave = -1; gm.bullets = [];
   gm.camX = BOSS_X; for (const h of gm.heroes) { h.x = BOSS_X + 120 + h.idx * 60; h.y = GROUND; h.vy = 0; h.onGround = true; h.plat = null; h.swing = null; h.state = 'normal'; }
 }
 const pauseItems = () => ['RESUME', 'GOD MODE: ' + (game?.god ? 'ON' : 'OFF'), 'SKIP TO THE BOSS', 'SPAWN: ' + SPAWN_KINDS[spawnK].toUpperCase(), 'CONTROLS', 'QUIT TO TITLE'];
@@ -976,7 +1010,7 @@ function drawPause() {
 function drawContinue(gm: Game) {
   g.fillStyle = 'rgba(14,6,12,0.6)'; g.fillRect(0, 0, VW, VH);
   if (contT > 0) { text(contLeft > 50 ? 'FREE PLAY' : 'CONTINUES LEFT: ' + contLeft, VW / 2, 390, 10, '#d8c0a0'); text('CONTINUE?', VW / 2, 220, 26, '#ffd36b'); text(String(Math.max(0, Math.ceil(contT) - 1)), VW / 2, 300, 48, '#ff5a4a'); text('PRESS FIRE', VW / 2, 350, 10, Math.floor(t * 3) % 2 ? '#fff' : '#a08070'); }
-  else { text('GAME OVER', VW / 2, 260, 30, '#ff5a4a'); text('THE CARTEL STILL RUNS COLDWATER GULCH', VW / 2, 300, 9, '#d8c0a0'); }
+  else { text('GAME OVER', VW / 2, 260, 30, '#ff5a4a'); text(STAGE.lost, VW / 2, 300, 9, '#d8c0a0'); }
   void gm;
 }
 // ---------------------------------------------------------------- bonus round: bottles on the fence
@@ -1126,13 +1160,17 @@ function gradeOf(gm: Game) {
 }
 function updateClear(devs: Device[], dt: number) {
   clearT += dt;
-  if (clearT > 2.5 && (tap || devs.some((d) => d.pad.fireP || d.pad.startP))) { tap = null; scene = 'title'; game = null; sfx.chime('menuOk'); sfx.music('title'); }
+  if (clearT > 2.5 && (tap || devs.some((d) => d.pad.fireP || d.pad.startP))) {
+    tap = null; sfx.chime('menuOk');
+    const gm = game!;
+    if (gm.stage < STAGES.length) nextStage(gm); else { endScores = gm.heroes.map((h) => [h.def.name, h.score]); scene = 'ending'; endT = 0; sfx.music('title'); }
+  }
 }
 function drawClear(gm: Game) {
   drawGame(gm);
   g.fillStyle = 'rgba(14,6,12,0.75)'; g.fillRect(0, 0, VW, VH);
   text('STAGE CLEAR', VW / 2, 92, 28, '#ffd36b');
-  text('COLDWATER GULCH IS FREE', VW / 2, 124, 10, '#d8c0a0');
+  text(STAGE.freed, VW / 2, 124, 10, '#d8c0a0');
   const hs = gm.heroes;
   hs.forEach((h, i) => {
     const cx = hs.length > 1 ? (i ? 470 : 190) : 330;
@@ -1154,7 +1192,25 @@ function drawClear(gm: Game) {
     g.globalAlpha = k; text(G.L, gx, 440, sz, col); g.globalAlpha = 1;
     if (!gradeStamp) { gradeStamp = true; sfx.stamp(); }
   }
-  if (clearT > 2.5) text('MORE STAGES COMING SOON. PRESS FIRE', VW / 2, VH - 30, 9, Math.floor(t * 2) % 2 ? '#ffd36b' : '#a08070');
+  if (clearT > 2.5) text(gm.stage < STAGES.length ? 'PRESS FIRE FOR ' + STAGES[gm.stage].name + ': ' + STAGES[gm.stage].sub : 'THE FRONTIER IS FREE! PRESS FIRE', VW / 2, VH - 30, 9, Math.floor(t * 2) % 2 ? '#ffd36b' : '#a08070');
+}
+
+// ---------------------------------------------------------------- the end of the run (after stage 3)
+function updateEnding(devs: Device[], dt: number) {
+  endT += dt;
+  if (endT > 3 && (tap || devs.some((d) => d.pad.fireP || d.pad.startP))) { tap = null; scene = 'title'; game = null; sfx.chime('menuOk'); }
+}
+function drawEnding() {
+  drawSky(endT * 30);
+  const im = ART.img.title; if (im) { g.globalAlpha = 0.5; const w = VW, h = (im.height / im.width) * w; g.drawImage(im, 0, 0, w, h); g.globalAlpha = 1; }
+  g.fillStyle = 'rgba(14,6,12,0.6)'; g.fillRect(0, 0, VW, VH);
+  const k = Math.min(1, endT / 1.2); g.globalAlpha = k;
+  text('THE HALCYON TERRITORY IS FREE', VW / 2, 120, 20, '#ffd36b');
+  text('GIDEON VANCE, THE ASHFORD SISTERS AND SENORA CALAVERA ARE BEHIND BARS', VW / 2, 160, 8, '#d8c0a0');
+  endScores.forEach(([n, sc], i) => { if (endT > 1 + i * 0.5) text(n + '   ' + money(sc), VW / 2, 240 + i * 40, 16, '#fff'); });
+  if (endT > 2.2) text('THANKS FOR PLAYING', VW / 2, 380, 14, '#7affb0');
+  if (endT > 3) text('PRESS FIRE', VW / 2, VH - 40, 10, Math.floor(t * 2) % 2 ? '#ffd36b' : '#a08070');
+  g.globalAlpha = 1;
 }
 
 // ---------------------------------------------------------------- loop
@@ -1175,6 +1231,7 @@ function frame(now: number) {
   else if (scene === 'select') updateSelect(devs, dt);
   else if (scene === 'game' && game) updateGame(devs, dt);
   else if (scene === 'clear' && game) updateClear(devs, dt);
+  else if (scene === 'ending') updateEnding(devs, dt);
   else if (scene === 'bonus' && game) updateBonus(devs, dt);
   if (scene !== 'controls') takeNav();
   g.setTransform(K, 0, 0, K, 0, 0); g.imageSmoothingEnabled = true;
@@ -1188,6 +1245,7 @@ function frame(now: number) {
   else if (scene === 'select') drawSelect();
   else if (scene === 'game' && game) { drawGame(game); if (paused) drawPause(); else if (game.over) drawContinue(game); }
   else if (scene === 'clear' && game) drawClear(game);
+  else if (scene === 'ending') drawEnding();
   else if (scene === 'bonus' && game) drawBonus(game);
   requestAnimationFrame(frame);
 }
@@ -1196,7 +1254,7 @@ function frame(now: number) {
   game: null as Game | null,
   get scene() { return scene; },
   testInput,
-  start(ids: ('deuce' | 'mars')[] = ['deuce'], god = false, cpu = false, diff = 1) { diffSel = diff; testStage = god; need = ids.length; cpuMode = cpu; sel = ids.map((id, i) => ({ dev: 'bot' + i, cur: IDS.indexOf(id), ok: true })); startGame(); },
+  start(ids: ('deuce' | 'mars')[] = ['deuce'], god = false, cpu = false, diff = 1, stage = 1) { diffSel = diff; stageSel = stage; testStage = god; need = ids.length; cpuMode = cpu; sel = ids.map((id, i) => ({ dev: 'bot' + i, cur: IDS.indexOf(id), ok: true })); startGame(); },
   skipToBoss() { if (game) skipToBoss(game); },
   probe: sfx.probe, music: sfx.music, chipReady: sfx.chipReady,
   setScene(s: Scene) { scene = s; },
