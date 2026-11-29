@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<title>Dead Man's Swing</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap">
+<style>
+:root { color-scheme: dark; --ink: #1a0d2a; }
+html, body { margin: 0; height: 100%; background: #0b0610; overflow: hidden; touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+body { display: grid; place-items: center; }
+#game { display: block; background: #000; }
+#touch { position: fixed; inset: 0; pointer-events: none; font-family: "Press Start 2P", monospace; }
+#touch > * { pointer-events: auto; position: absolute; }
+#touch .zone { left: 0; top: 0; bottom: 0; width: 48%; background: transparent; }
+#touch .stick { pointer-events: none !important; transition: opacity .2s; opacity: .7; left: max(18px, env(safe-area-inset-left)); bottom: max(18px, env(safe-area-inset-bottom)); width: 140px; height: 140px; border-radius: 50%; background: rgba(255,240,255,.10); border: 3px solid rgba(255,240,255,.35); display: grid; place-items: center; }
+#touch .knob { width: 58px; height: 58px; border-radius: 50%; background: rgba(255,225,74,.28); border: 3px solid rgba(255,240,200,.55); }
+#touch [data-btn] { border-radius: 50%; color: #fff; display: grid; place-items: center; box-sizing: border-box; padding-bottom: 7px; font-size: 9px; background: var(--bt) center / 100% 100% no-repeat; text-shadow: 0 0 3px #000, 0 2px 0 var(--ink); filter: drop-shadow(0 5px 4px rgba(0,0,0,.5)); -webkit-tap-highlight-color: transparent; user-select: none; -webkit-user-select: none; }
+#touch [data-btn].on { background-image: var(--bt-on); padding-bottom: 0; padding-top: 3px; filter: drop-shadow(0 2px 2px rgba(0,0,0,.5)); }
+#touch [data-btn="fire"] { --bt: var(--bt-red); --bt-on: var(--bt-red-on); right: max(12px, env(safe-area-inset-right)); bottom: max(38px, env(safe-area-inset-bottom)); width: 112px; height: 112px; font-size: 11px; }
+#touch [data-btn="jump"] { --bt: var(--bt-blue); --bt-on: var(--bt-blue-on); right: calc(max(12px, env(safe-area-inset-right)) + 112px); bottom: max(8px, env(safe-area-inset-bottom)); width: 92px; height: 92px; }
+#touch [data-btn="special"] { --bt: var(--bt-purple); --bt-on: var(--bt-purple-on); right: calc(max(12px, env(safe-area-inset-right)) + 116px); bottom: calc(max(8px, env(safe-area-inset-bottom)) + 100px); width: 80px; height: 80px; font-size: 7px; }
+#touch [data-btn="move"] { --bt: var(--bt-orange); --bt-on: var(--bt-orange-on); right: calc(max(12px, env(safe-area-inset-right)) + 8px); bottom: calc(max(38px, env(safe-area-inset-bottom)) + 114px); width: 76px; height: 76px; font-size: 7px; }
+#touch [data-btn="start"] { --bt: var(--bt-dark); --bt-on: var(--bt-dark-on); right: max(6px, env(safe-area-inset-right)); width: 54px; height: 54px; font-size: 10px; top: 90px; }
+#touch [data-btn="taunt"] { --bt: var(--bt-green); --bt-on: var(--bt-green-on); right: max(6px, env(safe-area-inset-right)); width: 54px; height: 54px; font-size: 6px; top: 146px; }
+#touch:not(.inplay) [data-btn="taunt"], #touch:not(.inplay) .stick, #touch:not(.inplay) .zone, #touch:not(.inplay) [data-btn="special"], #touch:not(.inplay) [data-btn="move"], #touch:not(.inplay) [data-btn="start"] { display: none; }
+</style>
+</head>
+<body>
+<canvas id="game" width="960" height="540" aria-label="Dead Man's Swing game"></canvas>
+<div id="touch" hidden>
+  <div class="zone"></div>
+  <div class="stick"><div class="knob"></div></div>
+  <div data-btn="fire"><span>FIRE</span></div>
+  <div data-btn="jump"><span>JUMP</span></div>
+  <div data-btn="special"><span>SPECIAL</span></div>
+  <div data-btn="move"><span id="movelbl">SLIDE</span></div>
+  <div data-btn="start"><span>II</span></div>
+</div>
+<script>/*BUNDLE*/</script>
+</body>
+</html>
