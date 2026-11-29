@@ -83,5 +83,14 @@ if (what === 'bail' || what === 'all') {
   await shot('bail-3-crash'); await wait(800); await shot('bail-4-crash2'); console.log('crash', JSON.stringify(await runSt()));
   await wait(3500); console.log('end', JSON.stringify(await runSt()));
 }
+if (what === 'crash') {
+  // a strip of shots through the plunge: tip, fall, impact, fireball, smoke
+  await toRunaway();
+  for (let i = 0; i < 200; i++) { const s = await runSt(); if (s.ph === 'late') break; await wait(100); }
+  await wait(500); await T({ jump: true }); await wait(100); await T({});
+  for (let i = 0; i < 200; i++) { if ((await runSt()).R < 0) break; await wait(40); }
+  for (let i = 0; i < 40; i++) { await shot('crash-' + String(i).padStart(2, '0')); const s = await ev(() => { const r = window.__dms.game.bf.run; return r ? { ph: r.ph, R: Math.round(r.R), camY: Math.round(r.camY || 0), eg: r.eg ? { t: +r.eg.t.toFixed(2), y: Math.round(r.eg.y), hit: +r.eg.hit.toFixed(2) } : null } : null; }); console.log(i, JSON.stringify(s)); if (s && s.ph === 'end') break; await wait(160); }
+  for (let i = 0; i < 80; i++) { if (await ev(() => window.__dms.scene !== 'game')) break; await wait(100); } console.log('scene', await ev(() => window.__dms.scene));
+}
 console.log(errs.length ? errs.join('\n') : 'no errors');
 await b.close();
