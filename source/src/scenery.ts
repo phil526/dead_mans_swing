@@ -6,6 +6,7 @@ import { GROUND } from './level';
 import { drawFrame } from './sprites';
 import type { Game } from './game';
 import type { BossFight } from './boss';
+import * as sfx from './audio';
 
 const VW = 960, VH = 540;
 const rnd = (a: number, b: number) => a + Math.random() * (b - a);
@@ -13,12 +14,14 @@ const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
 const GAUNTLET = 6;
 const RIDE_LEN = 24;
 
-export type PieceKind = 'homestead' | 'station' | 'bridge' | 'tunnel';
-// x0/x1 in "ground" units: screen x = x - off * par
-export interface Piece { kind: PieceKind; x0: number; x1: number; par: number }
+export type PieceKind = 'homestead' | 'station' | 'bridge' | 'tunnel' | 'herd' | 'ranch';
+// x0/x1 in "ground" units: screen x = x - off * par (+ run, for things that move on their own, like the wild horses)
+export interface Piece { kind: PieceKind; x0: number; x1: number; par: number; run?: number; rs?: number }
 
 export class Scenery {
   dusk = 0; pieces: Piece[] = []; done = new Set<string>(); curveT = 0; curveIn = 7; sparkAcc = 0;
+  // smoke, steam and cinders; the distant storm; the rail-joint clack; how fast the land is going by
+  smokeAcc = 0; cinderAcc = 0; steamT = 0.6; boltIn = 4; bolt: { x: number; f: number; t: number } | null = null; flash = 0; clackIn = 0.9; clack = 0; clackN = 0; vel = 0; lastOff = NaN;
   stars: [number, number, number][] = [];
   constructor() { for (let i = 0; i < 70; i++) this.stars.push([Math.random() * VW, Math.random() * 230, Math.random()]); }
 }
@@ -30,11 +33,12 @@ export function groundOff(gm: Game): number {
   if (bf.chase) return gm.camX + bf.chase.scroll;
   return gm.camX;
 }
-function sx(p: Piece, off: number, x: number) { return x - off * p.par; }
-function place(S: Scenery, gm: Game, kind: PieceKind, len: number, par: number) {
-  if (S.done.has(kind)) return; S.done.add(kind);
+function sx(p: Piece, off: number, x: number) { return x - off * p.par + (p.run || 0); }
+function place(S: Scenery, gm: Game, kind: PieceKind, len: number, par: number, key: string = kind): Piece | null {
+  if (S.done.has(key)) return null; S.done.add(key);
   const off = groundOff(gm); const x0 = off * par + VW + 160;
   S.pieces.push({ kind, x0, x1: x0 + len, par });
+  return S.pieces[S.pieces.length - 1];
 }
 export function tunnelAt(gm: Game, x: number): number {
   // 0..1: how deep in the tunnel this screen x is (feathered at the mouths)
@@ -54,13 +58,29 @@ export function updScenery(bf: BossFight, dt: number) {
   else if (bf.chase) target = bf.carsDone || bf.stage === 'laststop' ? 1 : 0.36 + 0.52 * clamp(bf.chase.gate / GAUNTLET, 0, 1);
   S.dusk += (target - S.dusk) * Math.min(1, dt * 0.5);
   const off = groundOff(gm);
+  // how fast the ground is streaming by (px/s), for things that run alongside
+  if (!isNaN(S.lastOff) && dt > 0) S.vel += ((off - S.lastOff) / dt - S.vel) * Math.min(1, dt * 4); S.lastOff = off;
+  // a herd of wild mustangs that races the train for a while, then falls behind
+  const herd = (key: string) => { if (S.pieces.some((p) => p.kind === 'herd')) return; const h = place(S, gm, 'herd', 520, 0.62, key); if (h) { h.x0 = off * 0.62 - 560; h.x1 = h.x0 + 520; h.rs = S.vel * 0.62 + 270; } };
+  for (const p of S.pieces) if (p.kind === 'herd') { p.run = (p.run || 0) + (p.rs || 0) * dt; p.rs = Math.max(S.vel * 0.62 - 120, (p.rs || 0) - 30 * dt); }
+  // a storm far off on the horizon: lightning now and then
+  if (S.flash > 0) S.flash = Math.max(0, S.flash - dt * 3.2);
+  if (S.bolt) { S.bolt.t -= dt; if (S.bolt.t <= 0) S.bolt = null; }
+  if ((bf.ride && bf.ride.t > 9) || bf.chase) {
+    S.boltIn -= dt;
+    if (S.boltIn <= 0) { S.boltIn = rnd(5, 9); S.bolt = { x: rnd(60, VW * 0.55), f: Math.random() < 0.5 ? 0 : 1, t: 0.32 }; S.flash = 1; sfx.thunder(); }
+  }
   if (bf.ride) {
     if (bf.ride.t > 7.5) place(S, gm, 'homestead', 420, 0.55);
+    if (bf.ride.t > 11) herd('herd1');
+    if (bf.ride.t > 16) place(S, gm, 'ranch', 300, 0.3);
   } else if (bf.chase) {
     const C = bf.chase; const cleared = C.lock ? C.gate - 1 : C.gate;
     if (bf.stage === 'chase' && !bf.carsDone) {
       if (cleared >= 1 && C.t > 1) place(S, gm, 'station', 760, 0.8);
+      if (cleared >= 2 && C.t > 1) herd('herd2');
       if (cleared >= 3) place(S, gm, 'bridge', 2300, 1);
+      if (cleared >= 4) place(S, gm, 'ranch', 300, 0.22, 'ranch2');
       if (cleared >= 5) place(S, gm, 'tunnel', 2600, 1);
     }
     // wheel sparks: a few all the time, a shower on the curves
@@ -73,7 +93,28 @@ export function updScenery(bf: BossFight, dt: number) {
       const c = vis[Math.floor(Math.random() * vis.length)]; const wx = c.x + c.w * (Math.random() < 0.5 ? 0.16 : 0.84) + rnd(-26, 26);
       gm.parts.push({ x: wx, y: GROUND - 8, vx: -rnd(160, 460), vy: -rnd(40, 200), life: rnd(0.18, 0.4), max: 0.4, kind: 'spark', s: 2, g: 900 });
     }
+    const inTun = tunnelAt(gm, VW / 2) > 0.5;
+    // the engine's smoke rolling back over the roofs, thick and dark, with cinders glowing in it
+    const eng = C.cars[C.cars.length - 1]; const ex = eng ? eng.x + eng.w * 0.2 : gm.camX + VW + 60;
+    const sx0 = Math.min(ex, gm.camX + VW + 60);
+    S.smokeAcc += dt * (inTun ? 6 : 15);
+    while (S.smokeAcc >= 1) {
+      S.smokeAcc -= 1; const top = eng ? GROUND - 2 - eng.h - 10 : GROUND - 300;
+      gm.parts.push({ x: sx0 + rnd(-30, 30), y: Math.min(top, GROUND - 250) + rnd(-34, 12), vx: -rnd(360, 440), vy: rnd(-20, 6), life: rnd(2.2, 2.9), max: 2.9, kind: 'puff', s: rnd(30, 52), col: Math.random() < 0.6 ? '#3e3036' : '#5a4a50' });
+    }
+    S.cinderAcc += dt * 16;
+    while (S.cinderAcc >= 1) { S.cinderAcc -= 1; gm.parts.push({ x: sx0 + rnd(-40, 40), y: GROUND - rnd(220, 330), vx: -rnd(380, 560), vy: rnd(-40, 50), life: rnd(1.4, 2.2), max: 2.2, kind: 'cinder', s: rnd(1.6, 2.6), g: 40 }); }
+    // steam hissing out between the cars
+    S.steamT -= dt;
+    if (S.steamT <= 0) {
+      S.steamT = rnd(0.35, 0.8);
+      const gaps = C.cars.slice(0, -1).map((c) => c.x + c.w + 17).filter((x) => x > gm.camX - 30 && x < gm.camX + VW + 30);
+      if (gaps.length) { const x = gaps[Math.floor(Math.random() * gaps.length)]; for (let i = 0; i < 5; i++) gm.parts.push({ x: x + rnd(-8, 8), y: GROUND - rnd(26, 60), vx: -rnd(60, 200), vy: -rnd(30, 90), life: rnd(0.6, 1.0), max: 1.0, kind: 'puff', s: rnd(12, 20), col: '#ece4ec' }); }
+    }
+    // the clack-clack of the rail joints: two little jolts every so often
+    S.clackIn -= dt; if (S.clackIn <= 0) { S.clackN = S.clackN ? 0 : 1; S.clackIn = S.clackN ? 0.13 : rnd(0.85, 1.05); S.clack = 1; }
   }
+  S.clack = Math.max(0, S.clack - dt * 14);
   S.pieces = S.pieces.filter((p) => sx(p, off, p.x1) > -700);
 }
 
@@ -104,6 +145,10 @@ export function drawSceneryBack(g: CanvasRenderingContext2D, gm: Game, t: number
     if (sa > 0) for (const [x, y, k] of S.stars) { const tw = 0.6 + 0.4 * Math.sin(t * (1.5 + k * 3) + k * 20); g.globalAlpha = sa * tw * (1 - y / 260); g.fillStyle = k > 0.85 ? '#ffe9b0' : '#f4f0ff'; const r = k > 0.85 ? 1.8 : 1.1; g.fillRect(((x - off * 0.02) % VW + VW) % VW, y, r, r); }
     g.globalAlpha = 1;
   }
+  // the distant storm: the sky flickers and a bolt forks down behind the mesas
+  const al = ART.atlas.alongside;
+  if (S.flash > 0) { g.fillStyle = `rgba(200,180,255,${0.22 * S.flash})`; g.fillRect(0, 0, VW, GROUND - 40); }
+  if (S.bolt && al) { const f = al.frames[5 + S.bolt.f]; g.globalAlpha = S.bolt.t > 0.22 || S.bolt.t < 0.08 ? 1 : 0.35; drawFrame(g, al, 5 + S.bolt.f, S.bolt.x, GROUND - 95, false, 170 / f[3]); g.globalAlpha = 1; }
   // far mesas, then the mid-distance buttes and cacti
   strip(g, 0, 0.16, off, GROUND - 40, 1.3, 0.95);
   strip(g, 1, 0.42, off, GROUND - 4, 1.1);
@@ -127,6 +172,17 @@ export function drawSceneryBack(g: CanvasRenderingContext2D, gm: Game, t: number
 }
 function drawPiece(g: CanvasRenderingContext2D, gm: Game, p: Piece, off: number, t: number) {
   const sp = ART.atlas.setpieces; const x0 = sx(p, off, p.x0), x1 = sx(p, off, p.x1); if (x1 < -200 || x0 > VW + 200) return;
+  const al = ART.atlas.alongside;
+  if (p.kind === 'ranch') {
+    // a ranch burning far out on the flats, its smoke leaning away in the wind
+    // (on the train the house itself is hidden behind the cars: just the column of smoke and the glow under it)
+    const onTrain = !!gm.bf?.chase; const cx = (x0 + x1) / 2, base = onTrain ? GROUND - 150 : GROUND - 52;
+    for (let i = 0; i < 9; i++) { const k = ((t * 0.35 + i / 9) % 1); g.globalAlpha = 0.5 * (1 - k); g.fillStyle = i % 2 ? '#3a2a30' : '#4a3a40'; g.beginPath(); g.arc(cx + 30 - k * 160, base - 66 - k * 140, 8 + k * 30, 0, Math.PI * 2); g.fill(); }
+    g.globalAlpha = 1;
+    if (al && !onTrain) { const f = al.frames[4]; drawFrame(g, al, 4, cx, base, false, 62 / f[3]); }
+    return;
+  }
+  if (p.kind === 'herd') { if (!gm.bf?.chase) drawHerd(g, x0, GROUND - 30, 58, t); return; }
   if (p.kind === 'homestead') {
     // a lonely homestead out across the flats: water tower and windmill
     if (sp) drawFrame(g, sp, 2, (x0 + x1) / 2, GROUND - 16, false, 150 / sp.frames[2][3]);
@@ -152,6 +208,11 @@ function drawPiece(g: CanvasRenderingContext2D, gm: Game, p: Piece, off: number,
       g.fillStyle = i === 1 ? '#5a3020' : '#f0c8a0'; if (i === 1) g.fillRect(ax + wv - 7, ay - 11, 14, 5); else { g.beginPath(); g.arc(ax + wv, ay - 7, 3, 0, Math.PI * 2); g.fill(); }
     }
   }
+}
+// wild mustangs racing along beside you
+function drawHerd(g: CanvasRenderingContext2D, x0: number, y: number, h: number, t: number) {
+  const al = ART.atlas.alongside; if (!al) return; const sc = h / al.frames[0][3];
+  for (let i = 0; i < 6; i++) { const hx = x0 + i * h * 1.5 + ((i * 37) % 30), hy = y + (i % 3) * h * 0.12; const fr = Math.floor(t * 12 + i * 1.7) % 4; drawFrame(g, al, fr, hx, hy, false, sc * (0.9 + (i % 3) * 0.06)); }
 }
 function drawTunnelBack(g: CanvasRenderingContext2D, p: Piece, off: number, t: number) {
   const a = sx(p, off, p.x0), b = sx(p, off, p.x1); if (b < -500 || a > VW + 500) return;
@@ -228,7 +289,14 @@ export function drawSceneryFront(g: CanvasRenderingContext2D, gm: Game, t: numbe
     g.save(); g.beginPath(); g.rect(-10, 0, Math.max(-10, a + 10), VH); g.rect(b - 10, 0, VW + 20 - (b - 10), VH); g.clip();
     strip(g, 2, 1.7, off, VH + 8, 0.75); g.restore();
   } else strip(g, 2, 1.7, off, VH + 8, 0.75);
+  if (bf.ride) {
+    // the trail dust hangs in the air at the edges of the screen
+    const L = g.createLinearGradient(0, 0, 220, 0); L.addColorStop(0, 'rgba(214,168,118,0.42)'); L.addColorStop(1, 'rgba(214,168,118,0)'); g.fillStyle = L; g.fillRect(0, GROUND - 200, 220, VH - GROUND + 200);
+    const B = g.createLinearGradient(0, GROUND - 40, 0, GROUND + 30); B.addColorStop(0, 'rgba(214,168,118,0)'); B.addColorStop(1, 'rgba(214,168,118,0.3)'); g.fillStyle = B; g.fillRect(0, GROUND - 40, VW, 70);
+  }
   if (!bf.chase) return;
+  // in the chase the herd gallops along in front of the train, down in the brush
+  for (const p of bf.scen.pieces) if (p.kind === 'herd') { const x0 = sx(p, off, p.x0); if (x0 < VW + 100 && x0 + 900 > -100) drawHerd(g, x0, VH - 4, 84, t); }
   // telegraph poles flashing by in the foreground, their shadows sweeping across the roofs
   const pOff = off * 1.9, gap = 1150;
   for (let k = Math.floor(pOff / gap) - 1; k <= Math.floor((pOff + VW) / gap) + 1; k++) {
@@ -256,22 +324,29 @@ export function drawSceneryLight(g: CanvasRenderingContext2D, gm: Game, cam: num
   if (bf.chase) {
     for (const c of bf.chase.cars) {
       const x = c.x - cam; if (x > VW + 80 || x + c.w < -80) continue; const top = GROUND - 2 - c.h;
-      if (c.civ >= 0) for (const p of c.pax) { if (p.hit > 0) continue; lights.push([(p.x0 + p.x1) / 2 - cam, (p.y0 + p.y1) / 2, 46, 0.55]); }
-      else if (c.frame === 2) { for (const k of [0.234, 0.344, 0.454, 0.562, 0.672, 0.782]) lights.push([x + c.w * k, top + c.h * 0.42, 34, 0.5]); for (const k of [0.04, 0.96]) lights.push([x + c.w * k, top + c.h * 0.34, 26, 0.9]); }
+      // warm light from the windows, spilling down the side of the car (less once the blinds are down)
+      if (c.civ >= 0) for (const p of c.pax) { if (p.hit > 0) continue; const k = 1 - p.blind * 0.6; lights.push([(p.x0 + p.x1) / 2 - cam, (p.y0 + p.y1) / 2, 46, 0.55 * k]); lights.push([(p.x0 + p.x1) / 2 - cam, p.y1 + 26, 40, 0.28 * k]); }
+      else if (c.frame === 2) { for (const k of [0.234, 0.344, 0.454, 0.562, 0.672, 0.782]) { lights.push([x + c.w * k, top + c.h * 0.42, 34, 0.5]); lights.push([x + c.w * k, top + c.h * 0.72, 32, 0.22]); } }
+      // the lanterns at each end swing with the motion, and their pools of light swing with them
+      if (c.frame === 2 || c.civ >= 0) for (const k of [0.04, 0.96]) { const sw = Math.sin(t * 2.7 + c.x * 0.01 + k * 5) * 7; lights.push([x + c.w * k + sw, top + c.h * 0.34 + Math.abs(sw) * 0.3, 30, 0.9]); lights.push([x + c.w * k + sw * 2.2, GROUND - 22, 54, 0.32]); }
       if (c.frame === 0) lights.push([x + c.w * 0.81, top + c.h * 0.31, 30, 1]);
     }
   }
   const tun = S.pieces.find((p) => p.kind === 'tunnel');
   if (tun) for (const x of tunnelLamps(tun, off)) lights.push([x, 120, 60, 1]);
+  const ranch = S.pieces.find((p) => p.kind === 'ranch');
+  if (ranch) { const cx = (sx(ranch, off, ranch.x0) + sx(ranch, off, ranch.x1)) / 2; if (cx > -80 && cx < VW + 80) lights.push([cx, gm.bf?.chase ? GROUND - 160 : GROUND - 76, 70, 1.4]); }
   if (lights.length && (lit > 0 || tun)) {
     g.globalCompositeOperation = 'lighter';
     for (const [x, y, r, s] of lights) {
-      const k = Math.max(lit, tunnelAt(gm, x)) * s * (0.85 + 0.15 * Math.sin(t * 9 + x)); if (k <= 0.01) continue;
+      const k = Math.max(lit, tunnelAt(gm, x), s > 1.2 ? 0.6 : 0) * Math.min(1, s) * (0.85 + 0.15 * Math.sin(t * 9 + x)); if (k <= 0.01) continue;
       const gr = g.createRadialGradient(x, y, 0, x, y, r); gr.addColorStop(0, `rgba(255,190,100,${0.55 * k})`); gr.addColorStop(1, 'rgba(255,140,60,0)');
       g.fillStyle = gr; g.fillRect(x - r, y - r, r * 2, r * 2);
     }
     g.globalCompositeOperation = 'source-over';
   }
+  // the storm's flash lights everything for an instant
+  if (S.flash > 0.4) { g.fillStyle = `rgba(210,200,255,${0.12 * S.flash})`; g.fillRect(0, 0, VW, VH); }
   // the engine's headlamp throws a beam ahead down the line
   if (bf.chase && lit > 0) {
     const e = bf.chase.cars[bf.chase.cars.length - 1]; const x = e.x - cam + e.w * 0.81, y = GROUND - 2 - e.h + e.h * 0.31;

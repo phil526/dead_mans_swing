@@ -675,6 +675,8 @@ export class Game {
       if (f.y < GROUND - 5 && !f.plat) f.plat = null;
       if (f.state === 'dying' && f.popY > 0) f.popY = 0;
       this.award(f, by); sfx.foeDie(f.kind);
+      // out in the wind (on the ride and the train) a shot outlaw's hat goes tumbling away behind
+      if (this.bf && (this.bf.ride || this.bf.chase) && f.kind !== 'boss') this.parts.push({ x: f.x, y: f.y - (f.d.h * f.scale) * 0.92, vx: -(260 + Math.random() * 220), vy: -(180 + Math.random() * 160), life: 2.2, max: 2.2, kind: 'hat', s: Math.floor(Math.random() * 3), rot: 0, vr: -(6 + Math.random() * 8), g: 520 });
       if (f.kind === 'bomb' && Math.random() < 0.5) this.boom(f.x, f.y - 50, 1, true);
       const A = f as any;
       if (A.bounty) { const B = BOUNTIES[A.bounty]; if (by) by.score += B.reward; this.msg(B.name + ' CAUGHT! +$' + B.reward.toLocaleString('en-US'), f.x, f.y - 160, '#ffd36b', 2.2); this.x.dropWeapon(f.x, f.y - 60); this.drop(f.x + 30, f.y - 60); sfx.fanfare(); }
