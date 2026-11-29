@@ -56,6 +56,8 @@ const FOE: Record<string, { hp: number; score: number; walk: number[]; aim: numb
   ruby: { hp: 85, score: 4000, walk: [1, 2], aim: 4, alt: 3, hit: 6, dead: 7, speed: 170, w: 40, h: 112 },
   garnet: { hp: 85, score: 4000, walk: [1, 2], aim: 4, alt: 3, hit: 6, dead: 7, speed: 170, w: 40, h: 112 },
   calavera: { hp: 170, score: 10000, walk: [1, 2], aim: 3, alt: 4, hit: 8, dead: 9, speed: 210, w: 38, h: 116 },
+  ezekiel: { hp: 210, score: 15000, walk: [1, 2], aim: 3, alt: 4, hit: 7, dead: 8, speed: 120, w: 44, h: 124 },
+  thorne: { hp: 300, score: 50000, walk: [1, 2], aim: 3, alt: 4, hit: 8, dead: 9, speed: 90, w: 56, h: 128 },
 };
 export class Foe {
   kind: string; x: number; y: number; vx = 0; vy = 0; face = -1; hp: number; state = 'enter'; st = 0; cd: number; anim = 0;
@@ -159,6 +161,8 @@ export class Game {
     const limit = this.bf?.ride ? this.camX : C ? (C.lock ? C.gx : C.x1 - VW + (this.bf?.run ? 300 : 50)) : this.lockWave >= 0 ? this.camX : BOSS_X;
     want = clamp(want, this.camX, Math.max(this.camX, limit));
     this.camX += (want - this.camX) * Math.min(1, dt * 6);
+    // a gunman left on a roof just behind the arena would hold the boss back off screen: he slips away
+    if (!this.boss && this.camX >= BOSS_X - 4 && this.waveI >= WAVES.length) for (const f of this.foes) if (!f.dead && f.fixed && f.x < this.camX - 10) f.state = 'gone';
     if (!this.boss && this.camX >= BOSS_X - 4 && this.waveI >= WAVES.length && this.lockWave < 0 && !this.foes.some((f) => !f.dead)) this.startBoss();
   }
 
@@ -599,7 +603,7 @@ export class Game {
     A.down = this.downPose(f, h);
     if (f.kind === 'rifle') {
       if (f.cd <= 0 && !A.aiming) { A.aiming = 0.55; f.kneel = !f.fixed && Math.random() < 0.35; }
-      if (A.aiming) { A.aiming -= dt; f.vx = 0; if (A.aiming <= 0) { A.aiming = 0; this.foeShoot(f, h, 360); if (A.bounty === 'sal' || A.bounty === 'lou' || A.bounty === 'morrow') { this.x.after(0.13, () => { if (!f.dead) this.foeShoot(f, h, 380, -0.08); }); this.x.after(0.26, () => { if (!f.dead) this.foeShoot(f, h, 380, 0.08); }); } f.cd = rnd(1.5, 2.6); A.post = 0.35; } }
+      if (A.aiming) { A.aiming -= dt; f.vx = 0; if (A.aiming <= 0) { A.aiming = 0; this.foeShoot(f, h, 360); if (A.bounty === 'sal' || A.bounty === 'lou' || A.bounty === 'morrow' || A.bounty === 'deacon' || A.bounty === 'silk') { this.x.after(0.13, () => { if (!f.dead) this.foeShoot(f, h, 380, -0.08); }); this.x.after(0.26, () => { if (!f.dead) this.foeShoot(f, h, 380, 0.08); }); } f.cd = rnd(1.5, 2.6); A.post = 0.35; } }
       if (A.post) { A.post = Math.max(0, A.post - dt); if (!A.post) f.kneel = false; }
     } else if (f.kind === 'bomb') {
       if (f.cd <= 0 && !A.aiming && Math.abs(dx) < 560) { A.aiming = 0.6; }
@@ -617,7 +621,7 @@ export class Game {
       if (Math.abs(dx) < 30 && Math.abs(h.y - f.y) < 50) this.hurtHero(h, f.x);
     } else if (f.kind === 'brute') {
       if (f.cd <= 0 && !A.aiming && Math.abs(dx) < 520) A.aiming = 0.7;
-      if (A.aiming) { A.aiming -= dt; f.vx = 0; if (A.aiming <= 0) { A.aiming = 0; A.post = 0.45; if ((A.bounty === 'jim' || A.bounty === 'pete' || A.bounty === 'toro') && (A.alt = !A.alt)) this.throwDynamite(f, h); else { for (const a of [-0.18, 0, 0.18]) this.foeShoot(f, h, 430, a, 'pellet'); this.shake = 4; sfx.shotgun(); } f.cd = rnd(2, 2.8); } }
+      if (A.aiming) { A.aiming -= dt; f.vx = 0; if (A.aiming <= 0) { A.aiming = 0; A.post = 0.45; if ((A.bounty === 'jim' || A.bounty === 'pete' || A.bounty === 'toro' || A.bounty === 'bertha' || A.bounty === 'krupp') && (A.alt = !A.alt)) this.throwDynamite(f, h); else { for (const a of [-0.18, 0, 0.18]) this.foeShoot(f, h, 430, a, 'pellet'); this.shake = 4; sfx.shotgun(); } f.cd = rnd(2, 2.8); } }
       if (A.post) A.post = Math.max(0, A.post - dt);
     }
   }
@@ -642,7 +646,7 @@ export class Game {
     const at = down >= 0 ? ART.atlas.foesdown : f.kind === 'rider' ? ART.atlas.rider : f.kind === 'boss' ? ART.atlas.boss : ART.atlas.foes;
     const D = f.d; const fr = down >= 0 ? down : f.kneel ? D.alt : D.aim;
     const ms = (down >= 4 && down <= 5 ? 1.18 : 1) * f.scale;
-    const m0 = BOSS2_KINDS.has(f.kind) ? [-70, -86] : at?.muzzle[String(fr)] || [-60, -80]; const m = [m0[0] * ms, m0[1] * ms];
+    const m0 = BOSS2_KINDS.has(f.kind) ? (f.kind === 'thorne' ? [-96, -72] : f.kind === 'ezekiel' ? [-78, -84] : [-70, -86]) : at?.muzzle[String(fr)] || [-60, -80]; const m = [m0[0] * ms, m0[1] * ms];
     const mx = f.x + (f.face < 0 ? m[0] : -m[0]), my = fromY ?? f.y + m[1] + f.popY;
     const tx = h.x, ty = h.y - (h.pad.y > 0.5 && h.onGround ? 40 : 70);
     let a = Math.atan2(ty - my, tx - mx) + spread;
@@ -684,6 +688,7 @@ export class Game {
       if ((A.x2 = (A.x2 || 0) - 1) <= 0) { A.x2 = 4; this.msg('x2', f.x + rnd(-30, 30), f.y - 140 - rnd(0, 30), '#ffd36b', 0.6); }
       this.spark(f.x + rnd(-14, 14), f.y - rnd(50, 110), 3);
     }
+    if (this.b2 && BOSS2_KINDS.has(f.kind)) { const mul = this.b2.dmgMul(f); if (mul > 1) { dmg *= mul; if (Math.random() < 0.3) this.msg('x2', f.x + rnd(-30, 30), f.y - 140 - rnd(0, 30), '#7affb0', 0.6); } }
     f.hp -= dmg; f.flash = 0.12;
     // he can't be finished in town (he escapes onto the train at 40%), and on the train only the duel finishes him
     if (f.kind === 'boss' && this.bf && !this.bf.escaped) f.hp = Math.max(Math.round(FOE.boss.hp * 0.37), f.hp);
