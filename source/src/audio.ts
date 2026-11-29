@@ -81,6 +81,9 @@ export function knock() { if (ok()) chip.play(ac!, sfxBus, 'knock', 0.5, 1, 0.05
 export function glass() { if (ok()) chip.play(ac!, sfxBus, 'glass', 0.5, 1, 0.06); }
 export function creak() { if (ok()) chip.play(ac!, sfxBus, 'creak', 0.25, 1, 0.3); }
 export function fireWhoosh() { if (ok()) chip.play(ac!, sfxBus, 'fire', 0.5, 1, 0.1); }
+// thunder far off across the desert: a low roll, quiet under the action
+export function thunder() { if (!ok()) return; const t = ac!.currentTime + rnd0(0.3, 0.9); nz(t, 2.4, 220, 0.4, 0.2, 'lowpass', sfxBus, 40); nz(t + 0.3, 1.8, 120, 0.4, 0.15, 'lowpass', sfxBus, 40); }
+const rnd0 = (a: number, b: number) => a + Math.random() * (b - a);
 export function whistle(v: number) { if (ok()) chip.play(ac!, sfxBus, 'whistle', 0.55 * v, 1, 0.5); }
 export function chuff(v: number) { if (ok()) chip.play(ac!, sfxBus, 'chuff', 0.35 * v, 1, 0.05); }
 export function brake() { if (ok()) chip.play(ac!, sfxBus, 'brake', 0.3, 1, 1); }
