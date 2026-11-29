@@ -27,7 +27,8 @@ export const DUEL_AT = 0.1; // the duel finisher starts once he's down to 10% //
 const WINS = [0.234, 0.344, 0.454, 0.562, 0.672, 0.782];
 
 export type Stage = 'intro' | 'fight' | 'duel' | 'escape' | 'ride' | 'chase' | 'laststop' | 'finish';
-export interface Pax { x0: number; x1: number; y0: number; y1: number; hit: number; duck: number }
+// a passenger window: hit = shot through (seconds since), fear = how scared (0..1), blind = roller blind pulled down (0..1), wait = delay before they reach for it, v = which passenger
+export interface Pax { x0: number; x1: number; y0: number; y1: number; hit: number; duck: number; fear: number; blind: number; wait: number; v: number }
 // civilian coaches (atlas 'coaches', drawn unflipped): roof [left, right, height] and the passenger windows [centre, width, top, bottom] as fractions
 export const COACH: { roof: [number, number, number]; wins: [number, number, number, number][] }[] = [
   { roof: [0.08, 0.92, 175], wins: [0.244, 0.352, 0.46, 0.568, 0.676, 0.785].map((c) => [c, 0.085, 0.275, 0.58] as [number, number, number, number]) },
@@ -369,7 +370,7 @@ export class BossFight {
       const civ = typeof spec === 'string' && ca ? Number(spec[1]) : -1; const fr = typeof spec === 'string' ? 2 : spec;
       if (civ >= 0) {
         const fw = ca!.frames[civ][2], fh = ca!.frames[civ][3]; const C = COACH[civ]; const top = GROUND - 2 - fh;
-        const pax = C.wins.map(([c, w, y0, y1]) => ({ x0: x + fw * (c - w / 2), x1: x + fw * (c + w / 2), y0: top + fh * y0, y1: top + fh * y1, hit: 0, duck: 0 }));
+        const pax = C.wins.map(([c, w, y0, y1]) => ({ x0: x + fw * (c - w / 2), x1: x + fw * (c + w / 2), y0: top + fh * y0, y1: top + fh * y1, hit: 0, duck: 0, fear: 0, blind: 0, wait: 0, v: Math.floor(Math.random() * 6) }));
         cars.push({ frame: fr, x, w: fw, h: fh, civ, pax, plat: { x0: x + fw * C.roof[0], x1: x + fw * C.roof[1], y: GROUND - 2 - C.roof[2] } }); x += fw + 34; continue;
       }
       const fw = at ? at.frames[fr][2] * s : 420, fh = at ? at.frames[fr][3] * s : 190;
@@ -489,8 +490,8 @@ export class BossFight {
     for (const c of this.chase!.cars) {
       if (c.civ < 0 || b.x < c.x - 20 || b.x > c.x + c.w + 20) continue;
       for (const p of c.pax) {
-        if (p.hit > 0 || b.y < p.y0 || b.y > p.y1 || Math.max(ox, b.x) < p.x0 || Math.min(ox, b.x) > p.x1) continue;
-        p.hit = 1; p.duck = 0; const who = b.owner;
+        if (p.hit > 0 || p.blind > 0.85 || b.y < p.y0 || b.y > p.y1 || Math.max(ox, b.x) < p.x0 || Math.min(ox, b.x) > p.x1) continue;
+        p.hit = 1; p.duck = 0; p.fear = 1; const who = b.owner;
         if (who) { who.score = Math.max(0, who.score - 500); who.combo = 0; }
         g.x.stats.folk++;
         g.msg('-$500  INNOCENT!', (p.x0 + p.x1) / 2, p.y0 - 16, '#ff6a6a', 1.3); sfx.glass(); sfx.civHurt(Math.floor(Math.random() * 3));
@@ -505,8 +506,15 @@ export class BossFight {
     const g = this.g;
     for (const c of this.chase!.cars) {
       if (c.civ < 0 || c.x > g.camX + VW + 100 || c.x + c.w < g.camX - 100) continue;
-      const danger = g.bullets.some((b) => b.x > c.x - 120 && b.x < c.x + c.w + 120 && b.y > c.plat.y - 160 && b.y < GROUND);
-      for (const p of c.pax) { if (p.hit > 0) p.hit = Math.min(9, p.hit + dt); p.duck = Math.max(0, Math.min(1, p.duck + (danger ? dt * 5 : -dt * 1.5))); }
+      // gunfire near the car: the passengers panic, then one by one pull the blinds down (a drawn blind stops the $500 risk)
+      const danger = g.bullets.some((b) => b.x > c.x - 160 && b.x < c.x + c.w + 160 && b.y > c.plat.y - 200 && b.y < GROUND)
+        || g.foes.some((f) => !f.dead && f.kind !== 'boss' && f.x > c.x - 60 && f.x < c.x + c.w + 60 && f.state !== 'gone');
+      for (const p of c.pax) {
+        if (p.hit > 0) { p.hit = Math.min(9, p.hit + dt); continue; }
+        if (danger && p.fear <= 0) { p.fear = 0.01; p.wait = rnd(0.35, 1.3); if (Math.random() < 0.35) sfx.civHurt(Math.floor(Math.random() * 3)); }
+        if (p.fear > 0) { p.fear = Math.min(1, p.fear + dt * 4); p.wait -= dt; if (p.wait <= 0) p.blind = Math.min(1, p.blind + dt * 3.2); }
+        p.duck = 0;
+      }
     }
   }
   carAt(x: number) { return this.chase?.cars.find((c) => x >= c.x - 17 && x <= c.x + c.w + 17); }

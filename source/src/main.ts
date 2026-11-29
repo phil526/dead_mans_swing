@@ -3,7 +3,7 @@ import { VW, VH, HEROES } from './defs';
 import { ART, loadAll, AtlasX } from './assets';
 import { Game, Hero, Foe, FOE } from './game';
 import { WEAPONS, BOUNTIES, DIFFS } from './extras';
-import { drawFrame, drawFrameX, silhouette } from './sprites';
+import { drawFrame, drawFrameX, silhouette, drawProp, PROP, propH } from './sprites';
 import { cpuPad } from './ai';
 import { pollInput, initTouch, touch, testInput, Device, blankPad, Act, Kind, bindLabel, setBind, resetBinds, capture, captureReset, takeNav, padCount, BIND, bindName } from './input';
 import { skinButtons } from './buttons';
@@ -319,13 +319,16 @@ function drawHero(h: Hero, gm: Game, cam: number) {
   }
   const hat = ART.atlas.horses;
   if (gm.bf?.ride && hat && h.alive) {
-    const base = h.id === 'deuce' ? 0 : 4; let fr = h.firing > 0 ? base + 3 : base + Math.floor(t * 11) % 3;
+    const base = h.id === 'deuce' ? 0 : 4; const stride = Math.floor(t * 11) % 3; let fr = h.firing > 0 ? base + 3 : base + stride;
     const bob = h.onGround ? Math.abs(Math.sin(t * 11 * Math.PI / 3)) * -3 : 0;
+    // firing never stops the gallop: the horse keeps striding under the shooting rider
+    const hf = ART.atlas.horsefire, hb = ART.atlas.horsesback, hbr = ART.atlas.horsebackrun; let A2 = hat;
+    let lift = 0;
+    if (h.face > 0 && h.firing > 0 && hf) { A2 = hf; const f0 = h.id === 'deuce' ? 0 : 3; fr = f0 + stride; lift = hf.frames[f0][3] - hf.frames[fr][3]; } // keep the rider level; stretched strides are in the air
     // twisted round in the saddle, shooting back (the horse still gallops forward)
-    const hb = ART.atlas.horsesback; let A2 = hat;
-    if (h.face < 0) { if (hb) { A2 = hb; fr = (h.id === 'deuce' ? 0 : 2) + (h.firing > 0.15 ? 1 : 0); } else fr = base + Math.floor(t * 11) % 3; }
-    drawFrame(g, A2, fr, x, h.y + bob + 4, false, 1, alpha);
-    if (h.flash > 0) { g.globalAlpha = 0.6 * (h.flash / 0.3); drawFrame(g, silhouette(A2, '#ff4a4a'), fr, x, h.y + bob + 4, false); g.globalAlpha = 1; }
+    if (h.face < 0) { if (hbr) { A2 = hbr; const f0 = h.id === 'deuce' ? 0 : 3; fr = f0 + stride; lift = hbr.frames[f0][3] - hbr.frames[fr][3]; } else if (hb) { A2 = hb; fr = (h.id === 'deuce' ? 0 : 2) + (h.firing > 0.15 ? 1 : 0); } else fr = base + stride; }
+    drawFrame(g, A2, fr, x, h.y + bob + 4 - lift, false, 1, alpha);
+    if (h.flash > 0) { g.globalAlpha = 0.6 * (h.flash / 0.3); drawFrame(g, silhouette(A2, '#ff4a4a'), fr, x, h.y + bob + 4 - lift, false); g.globalAlpha = 1; }
   } else if (h.state === 'roll') {
     const rot = h.face * Math.min(1, h.st / 0.4) * Math.PI * 2;
     drawFrameX(g, h.at, h.def.frames.crouch, x, h.y, h.face < 0, 0.9, 0.9, rot, 1, 34);
@@ -382,10 +385,12 @@ function drawBullets(gm: Game, cam: number) {
       g.strokeStyle = '#d8b878'; g.lineWidth = 3; g.beginPath(); g.moveTo(ox, oy); g.quadraticCurveTo((ox + x) / 2, Math.min(oy, y) - 30, x, y); g.stroke();
       g.beginPath(); g.ellipse(x, y, 16, 10, b.t * 9, 0, Math.PI * 2); g.stroke();
     } else if (b.kind === 'hdyn') {
+      const blink = (b.fuse || 0) < 0.4 && Math.floor(t * 20) % 2;
+      if (drawProp(g, ART.atlas.props, PROP.bundle, x, y, 0.44, b.t * 11)) { if (blink) { g.fillStyle = 'rgba(255,60,40,0.5)'; g.beginPath(); g.arc(x, y, 17, 0, Math.PI * 2); g.fill(); } } else {
       g.save(); g.translate(x, y); g.rotate(b.t * 11);
       for (let i = -1; i <= 1; i++) { g.fillStyle = '#b8282a'; g.fillRect(-11, -7 + i * 5, 22, 4); }
       g.fillStyle = '#c9a060'; g.fillRect(-2, -9, 4, 16); g.restore();
-      const blink = (b.fuse || 0) < 0.4 && Math.floor(t * 20) % 2; g.fillStyle = blink ? '#fff' : '#ffd36b'; star(x + 10, y - 8, 4.5, t * 20); g.fill();
+      g.fillStyle = blink ? '#fff' : '#ffd36b'; star(x + 10, y - 8, 4.5, t * 20); g.fill(); }
     } else if (b.kind === 'deuce' || b.kind === 'mars' || b.kind === 'long') {
       const len = b.kind === 'long' ? 70 : b.kind === 'mars' ? 34 : 18; const w = b.kind === 'long' ? 7 : b.kind === 'mars' ? 4 : 3;
       g.strokeStyle = b.kind === 'long' ? 'rgba(255,190,80,0.55)' : 'rgba(255,170,60,0.5)'; g.lineWidth = w + 3; g.lineCap = 'round';
@@ -395,13 +400,17 @@ function drawBullets(gm: Game, cam: number) {
       g.strokeStyle = 'rgba(255,90,40,0.55)'; g.lineWidth = 4; g.lineCap = 'round'; g.beginPath(); g.moveTo(x - ux * 14, y - uy * 14); g.lineTo(x, y); g.stroke(); g.lineCap = 'butt';
       g.fillStyle = '#ffd0a0'; g.beginPath(); g.arc(x, y, b.kind === 'pellet' ? 3 : 4, 0, Math.PI * 2); g.fill();
     } else if (b.kind === 'knife') {
+      if (drawProp(g, ART.atlas.props, PROP.knife, x, y, 0.22, b.t * 18)) continue;
       g.save(); g.translate(x, y); g.rotate(b.t * 18); g.fillStyle = '#d8dce8'; g.fillRect(-10, -2, 14, 4); g.fillStyle = '#5a3020'; g.fillRect(4, -2.5, 7, 5); g.restore();
     } else if (b.kind === 'card') {
+      if (drawProp(g, ART.atlas.props, PROP.cardBack, x, y, 0.3, b.t * 14)) continue;
       g.save(); g.translate(x, y); g.rotate(b.t * 14); g.fillStyle = '#fbf4e6'; g.fillRect(-6, -8, 12, 16); g.strokeStyle = '#1a0d14'; g.lineWidth = 1.5; g.strokeRect(-6, -8, 12, 16); g.fillStyle = '#c0182a'; g.beginPath(); g.arc(0, 0, 3, 0, Math.PI * 2); g.fill(); g.restore();
     } else if (b.kind === 'dyn') {
+      const blink = (b.fuse || 0) < 0.6 && Math.floor(t * 20) % 2;
+      if (drawProp(g, ART.atlas.props, PROP.dyn, x, y, 0.36, (b.bounced ? 0 : b.t * 9) + Math.PI / 2)) { if (blink) { g.fillStyle = 'rgba(255,60,40,0.5)'; g.beginPath(); g.arc(x, y, 15, 0, Math.PI * 2); g.fill(); } continue; }
       g.save(); g.translate(x, y); g.rotate(b.bounced ? 0 : b.t * 9);
       g.fillStyle = '#b8282a'; g.fillRect(-12, -4, 24, 8); g.fillStyle = '#2a1a14'; g.fillRect(-4, -4, 3, 8); g.fillRect(3, -4, 3, 8); g.restore();
-      const blink = (b.fuse || 0) < 0.6 && Math.floor(t * 20) % 2; g.fillStyle = blink ? '#fff' : '#ffd36b'; star(x + 12, y - 6, 4, t * 20); g.fill();
+      g.fillStyle = blink ? '#fff' : '#ffd36b'; star(x + 12, y - 6, 4, t * 20); g.fill();
     }
   }
 }
@@ -433,7 +442,7 @@ function drawParts(gm: Game, cam: number) {
       case 'debris': g.save(); g.translate(x, y); g.rotate(p.rot || 0); g.fillStyle = '#6a3a1a'; g.fillRect(-p.s, -p.s / 2, p.s * 2, p.s); g.restore(); break;
       case 'glass': g.save(); g.translate(x, y); g.rotate(p.rot || 0); g.globalAlpha = Math.min(1, k * 2); g.fillStyle = '#e8f6ff'; g.beginPath(); g.moveTo(-p.s, p.s * 0.6); g.lineTo(0, -p.s); g.lineTo(p.s * 0.7, p.s * 0.5); g.closePath(); g.fill(); g.strokeStyle = '#8ab8d0'; g.lineWidth = 1; g.stroke(); g.globalAlpha = 1; g.restore(); break;
       case 'fire': { const r = p.s * (0.5 + k * 0.6); g.globalAlpha = Math.min(1, k * 1.8); g.fillStyle = k > 0.6 ? '#ffe27a' : k > 0.3 ? '#ff8a2a' : '#c0301a'; g.beginPath(); g.moveTo(x - r, y); g.quadraticCurveTo(x - r * 0.6, y - r * 1.6, x, y - r * 2.4); g.quadraticCurveTo(x + r * 0.6, y - r * 1.6, x + r, y); g.closePath(); g.fill(); g.globalAlpha = 1; break; }
-      case 'pcard': { g.save(); g.translate(x, y); g.rotate(p.rot || 0); g.scale(Math.cos((p.rot || 0) * 1.7) * p.s, p.s); g.globalAlpha = Math.min(1, k * 2); g.fillStyle = '#fbf4e6'; g.fillRect(-6, -8, 12, 16); g.strokeStyle = '#1a0d14'; g.lineWidth = 1; g.strokeRect(-6, -8, 12, 16); g.fillStyle = p.col || '#c0182a'; g.beginPath(); g.arc(0, 0, 2.5, 0, Math.PI * 2); g.fill(); g.globalAlpha = 1; g.restore(); if (p.y > GROUND - 4) { p.vy = 0; p.vx *= 0.9; p.y = GROUND - 4; p.g = 0; } break; }
+      case 'pcard': { g.save(); g.translate(x, y); g.rotate(p.rot || 0); g.scale(Math.cos((p.rot || 0) * 1.7) * p.s, p.s); g.globalAlpha = Math.min(1, k * 2); if (!drawProp(g, ART.atlas.props, PROP.cardBack, 0, 0, 0.27)) { g.fillStyle = '#fbf4e6'; g.fillRect(-6, -8, 12, 16); g.strokeStyle = '#1a0d14'; g.lineWidth = 1; g.strokeRect(-6, -8, 12, 16); g.fillStyle = p.col || '#c0182a'; g.beginPath(); g.arc(0, 0, 2.5, 0, Math.PI * 2); g.fill(); } g.globalAlpha = 1; g.restore(); if (p.y > GROUND - 4) { p.vy = 0; p.vx *= 0.9; p.y = GROUND - 4; p.g = 0; } break; }
       case 'drop': g.globalAlpha = Math.min(1, k * 2); g.fillStyle = '#bfe6ff'; g.beginPath(); g.arc(x, y, p.s, 0, Math.PI * 2); g.fill(); g.globalAlpha = 1; break;
       case 'tracer': g.strokeStyle = `rgba(255,80,60,${k})`; g.lineWidth = 3; g.beginPath(); g.moveTo(x, y); g.lineTo(x + p.vx, y + p.vy); g.stroke(); break;
     }
@@ -460,6 +469,8 @@ function drawRide(gm: Game, cam: number) {
   for (const L of R.logs) {
     const x = L.x - cam; if (x < -80 || x > VW + 80) continue;
     g.fillStyle = 'rgba(40,15,10,0.35)'; g.beginPath(); g.ellipse(x, GROUND + 2, 46, 6, 0, 0, Math.PI * 2); g.fill();
+    const PA = ART.atlas.props;
+    if (PA) { const i = L.kind === 0 ? PROP.log : PROP.rock; const s = L.kind === 0 ? 0.85 : 0.78; drawProp(g, PA, i, x, GROUND + 3 - propH(PA, i) * s / 2, s); continue; }
     if (L.kind === 0) {
       g.fillStyle = '#1a0d14'; g.fillRect(x - 48, GROUND - 32, 96, 32); g.fillStyle = '#7a4424'; g.fillRect(x - 46, GROUND - 30, 92, 28); g.fillStyle = '#a8683a'; g.fillRect(x - 46, GROUND - 30, 92, 6);
       g.fillStyle = '#c99a6a'; g.beginPath(); g.ellipse(x - 46, GROUND - 16, 8, 15, 0, 0, Math.PI * 2); g.fill(); g.strokeStyle = '#5a3018'; g.lineWidth = 2; g.beginPath(); g.ellipse(x - 46, GROUND - 16, 4, 8, 0, 0, Math.PI * 2); g.stroke();
@@ -476,10 +487,13 @@ function drawKegs(gm: Game, cam: number) {
     const x0 = k.x - cam; if (x0 < -60 || x0 > VW + 60) continue;
     // the low trestle it sits on
     g.fillStyle = 'rgba(40,15,10,0.3)'; g.beginPath(); g.ellipse(x0, GROUND + 2, 30, 5, 0, 0, Math.PI * 2); g.fill();
-    g.fillStyle = '#3a2016'; g.fillRect(x0 - 26, GROUND - 28, 52, 6); g.fillRect(x0 - 22, GROUND - 24, 6, 24); g.fillRect(x0 + 16, GROUND - 24, 6, 24);
-    g.fillStyle = '#8a5230'; g.fillRect(x0 - 26, GROUND - 28, 52, 2);
+    const PA = ART.atlas.props;
+    if (PA) drawProp(g, PA, PROP.trestle, x0, GROUND + 1 - propH(PA, PROP.trestle) * 0.46 / 2, 0.46);
+    else { g.fillStyle = '#3a2016'; g.fillRect(x0 - 26, GROUND - 28, 52, 6); g.fillRect(x0 - 22, GROUND - 24, 6, 24); g.fillRect(x0 + 16, GROUND - 24, 6, 24);
+    g.fillStyle = '#8a5230'; g.fillRect(x0 - 26, GROUND - 28, 52, 2); }
     if (k.dead) { g.fillStyle = '#1a0d14'; for (let i = 0; i < 4; i++) g.fillRect(x0 - 20 + i * 11, GROUND - 32 - (i % 2) * 4, 8, 4); continue; }
     const x = x0 + (k.hitT > 0 ? Math.sin(k.hitT * 120) * 2 : 0); const cy = k.y - 32;
+    if (PA) { drawProp(g, PA, k.hp < 2 ? PROP.kegCrack : PROP.keg, x, cy, 1); if (k.hitT > 0) { g.globalAlpha = k.hitT * 4; g.fillStyle = '#fff0b0'; g.beginPath(); g.ellipse(x, cy, 23, 31, 0, 0, Math.PI * 2); g.fill(); g.globalAlpha = 1; } continue; }
     g.fillStyle = '#1a0d14'; g.beginPath(); g.ellipse(x, cy, 26, 34, 0, 0, Math.PI * 2); g.fill();
     g.fillStyle = k.hp < 2 ? '#9a2020' : '#b8282a'; g.beginPath(); g.ellipse(x, cy, 23, 31, 0, 0, Math.PI * 2); g.fill();
     g.fillStyle = 'rgba(255,255,255,0.18)'; g.fillRect(x - 15, cy - 22, 5, 44);
@@ -492,6 +506,8 @@ function drawKegs(gm: Game, cam: number) {
 }
 // little drawn icons for the three pickup guns (also used on the HUD)
 function weaponIcon(w: string, x: number, y: number, s = 1) {
+  const PA = ART.atlas.props;
+  if (PA) { const i = w === 'scatter' ? PROP.scatter : w === 'repeater' ? PROP.repeater : PROP.bundle; drawProp(g, PA, i, x, y, s * (i === PROP.bundle ? 0.5 : 0.5)); return; }
   g.save(); g.translate(x, y); g.scale(s, s);
   if (w === 'scatter') {
     g.fillStyle = '#1a0d14'; g.fillRect(-24, -6, 34, 7); g.fillStyle = '#6a7080'; g.fillRect(-22, -5, 30, 2); g.fillRect(-22, -2, 30, 2);
@@ -521,6 +537,10 @@ function drawPickups(gm: Game, cam: number) {
       weaponIcon(w, x, y - 16, 0.8); text(WEAPONS[w].name, x, y - 42, 6, WEAPONS[w].col);
       continue;
     }
+    if (p.kind === 'range') {
+      if (!drawProp(g, ART.atlas.props, PROP.barrel, x, y - 16, 0.42, Math.sin(t * 3) * 0.08)) { g.fillStyle = '#1a0d14'; g.fillRect(x - 22, y - 20, 44, 8); g.fillStyle = '#ffd36b'; star(x, y - 16, 7, t * 6); g.fill(); }
+      text('LONG BARREL', x, y - 42, 6, '#ffd36b'); continue;
+    }
     if (pr) drawFrame(g, pr, p.kind === 'money' ? 8 : p.kind === 'heart' ? 10 : 11, x, y, false, p.kind === 'money' ? 0.4 : 0.36);
     else { g.fillStyle = p.kind === 'heart' ? '#e8383a' : p.kind === 'pip' ? '#7ad6ff' : '#e8b04a'; g.beginPath(); g.arc(x, y - 14, 12, 0, Math.PI * 2); g.fill(); }
   }
@@ -548,6 +568,7 @@ function drawHUD(gm: Game) {
     text(money(h.score), tx, 56, 8, '#ffe08a', al);
     if (h.weapon) { const W = WEAPONS[h.weapon]; const wx = tx + dir * 175; weaponIcon(h.weapon, wx, 20, 0.6); text(String(h.ammo), wx + dir * 26, 25, 9, W.col, al); }
     if (h.combo >= 2) { const m = gm.x.mult(h); const cx = tx + dir * 175; const k = Math.max(0, Math.min(1, h.comboT / 3.2)); text('COMBO ' + h.combo + (m > 1 ? '  x' + m.toFixed(1) : ''), cx - dir * 10, 46, 7, m > 1 ? '#ffd36b' : '#c9a080', right ? 'right' : 'left'); g.fillStyle = '#3a2028'; g.fillRect(right ? cx - 90 : cx - 10, 50, 100, 3); g.fillStyle = '#ffd36b'; g.fillRect(right ? cx + 10 - 100 * k : cx - 10, 50, 100 * k, 3); }
+    if (h.longR && !drawProp(g, ART.atlas.props, PROP.barrel, tx + dir * 150, 36, 0.2)) text('LB', tx + dir * 150, 40, 7, '#ffd36b', al);
     if (h.idx === 0 && gm.god) text('GOD', tx + dir * 150, 56, 8, '#7affb0', al);
   }
   // centre: stage, timer and the wanted poster
@@ -973,11 +994,21 @@ function drawBonus(gm: Game) {
   drawSky(t * 20);
   const gr = g.createLinearGradient(0, GROUND - 40, 0, VH); gr.addColorStop(0, '#c98a4c'); gr.addColorStop(1, '#5e3020'); g.fillStyle = gr; g.fillRect(0, GROUND - 40, VW, VH);
   // the fence
+  const PX = ART.atlas.pax, fen = PX && PX.frames[7];
+  // painted cut-outs go behind the fence so they rise from behind the rail
+  if (PX && PX.frames[9]) for (const T of B.targets) {
+    if (T.kind !== 'wanted' && T.kind !== 'lady') continue; const hh = 92 * T.up; if (hh < 2) continue;
+    const i = T.kind === 'lady' ? 9 : 8, f = PX.frames[i], s = 104 / f[3]; g.save(); g.beginPath(); g.rect(T.x - 60, T.y - 120, 120, 120); g.clip(); drawFrame(g, PX, i, T.x, T.y - hh + f[3] * s, false, s); g.restore();
+  }
+  if (fen) { const s = 2.05, sx = fen[0] + 5, sw = 126; for (let x = -30; x < VW; x += sw * s) g.drawImage(PX.img as CanvasImageSource, sx, fen[1], sw + 12, fen[3], x, FENCE_Y - 14 * s, (sw + 12) * s, fen[3] * s); }
+  if (!fen) {
   g.fillStyle = '#3a2016'; for (let x = 40; x < VW; x += 120) g.fillRect(x - 7, FENCE_Y - 10, 14, 150);
   g.fillStyle = '#7a4424'; g.fillRect(0, FENCE_Y, VW, 14); g.fillRect(0, FENCE_Y + 50, VW, 12); g.fillStyle = '#a8683a'; g.fillRect(0, FENCE_Y, VW, 4); g.fillRect(0, FENCE_Y + 50, VW, 3);
+  }
   for (const T of B.targets) {
     if (T.kind === 'wanted' || T.kind === 'lady') {
       // painted wooden cut-outs pop up from behind the fence
+      if (PX && PX.frames[9]) continue;
       const hh = 92 * T.up; if (hh < 2) continue; g.save(); g.beginPath(); g.rect(T.x - 40, T.y - 100, 80, 100); g.clip();
       const top = T.y - hh;
       g.fillStyle = '#1a0d14'; g.fillRect(T.x - 28, top, 56, 92); g.fillStyle = T.kind === 'lady' ? '#e8a0b8' : '#5a5a6a'; g.fillRect(T.x - 25, top + 26, 50, 66);
@@ -988,6 +1019,8 @@ function drawBonus(gm: Game) {
     }
     if (T.kind === 'bottle' && T.up < 1) { g.save(); g.beginPath(); g.rect(T.x - 26, T.y - 70, 52, 70); g.clip(); }
     const y = T.kind === 'bottle' ? T.y + (1 - T.up) * 66 : T.y;
+    const PA = ART.atlas.props;
+    if (PA) { const i = T.col === '#4aa05a' ? PROP.green : T.col === '#5a8ac0' ? PROP.blue : PROP.brown; const bs = 0.9, hh = propH(PA, i) * bs; drawProp(g, PA, i, T.x, y - hh / 2, bs, T.kind === 'toss' ? T.t * 8 : 0); if (T.kind === 'bottle' && T.up < 1) g.restore(); continue; }
     g.save(); g.translate(T.x, y); g.scale(1.35, 1.35); if (T.kind === 'toss') g.rotate(T.t * 8);
     g.fillStyle = '#1a0d14'; g.fillRect(-11, -36, 22, 36); g.fillRect(-5, -48, 10, 14);
     g.fillStyle = T.col; g.fillRect(-9, -34, 18, 32); g.fillRect(-3, -46, 6, 12);

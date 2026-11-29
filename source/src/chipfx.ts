@@ -33,30 +33,30 @@ function sq(c: BaseAudioContext, out: AudioNode, t: number, dur: number, f0: num
   const g = c.createGain(); g.gain.setValueAtTime(peak, t); g.gain.exponentialRampToValueAtTime(0.001, t + dur);
   o.connect(g); g.connect(out); o.start(t); o.stop(t + dur + 0.01);
 }
-// ---- the gun set: a bright noise crack, a dropping square "thump" and a short room tail
+// ---- the gun set, rendered clean at full rate (not crunched) so they sound like real black-powder guns:
+// a sharp muzzle crack, a lowpassed blast, a chest thump, a slap echo off the false fronts and a long outdoor tail
+interface GunP { body: number; bodyF: number; thumpF: number; thump: number; tail: number; wet: number; echo: number; drive: number; mech?: number[] }
+function gunShot(c: BaseAudioContext, o: AudioNode, nb: AudioBuffer, P: GunP, v = 0) {
+  const ws = c.createWaveShaper(); const cv = new Float32Array(1024); for (let i = 0; i < 1024; i++) { const x = i / 511.5 - 1; cv[i] = Math.tanh(P.drive * x) / Math.tanh(P.drive); } ws.curve = cv; ws.connect(o);
+  const dry = c.createGain(); dry.gain.value = 0.72; dry.connect(ws);
+  // outdoor tail: a decaying, darkening noise impulse
+  const n = Math.ceil(P.tail * c.sampleRate); const ir = c.createBuffer(1, n, c.sampleRate); const d = ir.getChannelData(0); let lp = 0, sd = 777 + v * 31;
+  for (let i = 0; i < n; i++) { sd = (sd * 1103515245 + 12345) & 0x7fffffff; const w = sd / 0x3fffffff - 1; const k = i / n; lp += (w - lp) * (0.5 - 0.42 * k); d[i] = lp * Math.pow(1 - k, 2.4) * (i < c.sampleRate * 0.012 ? 0.2 : 1); }
+  const conv = c.createConvolver(); conv.normalize = true; conv.buffer = ir; const wet = c.createGain(); wet.gain.value = P.wet; dry.connect(conv); conv.connect(wet); wet.connect(o);
+  nz(c, dry, nb, 0, 0.014, 11000, 5000, 0.5, 1.0, 'highpass'); // the crack
+  nz(c, dry, nb, 0, P.body, P.bodyF * (1 - v * 0.06), 380, 0.55, 1.0, 'lowpass'); // the blast
+  sq(c, dry, 0, P.thump, P.thumpF * (1 - v * 0.05), 38, 0.9, 'sine'); // the thump
+  nz(c, dry, nb, P.echo, P.body * 1.6, P.bodyF * 0.35, 220, 0.6, 0.3, 'lowpass'); // slap back off the buildings
+  nz(c, dry, nb, P.echo * 2.1, P.body * 2, P.bodyF * 0.22, 180, 0.6, 0.12, 'lowpass');
+  for (const t of P.mech || []) { nz(c, dry, nb, t, 0.025, 4200, 2600, 3, 0.35, 'bandpass'); sq(c, dry, t, 0.02, 1900, 1300, 0.12, 'triangle'); } // lever / pump clack
+}
+const GUN_RATE = 44100, GUN_BITS = 16;
 const GUNS: Record<string, [number, number, number, Gen][]> = {
-  pistol: [0, 1, 2].map((v) => [0.32, 16000, 6, (c, o, nb) => {
-    nz(c, o, nb, 0, 0.05, 7000, 2500, 0.7, 1.0); nz(c, o, nb, 0.004, 0.24, 2200 - v * 250, 300, 0.9, 0.7);
-    sq(c, o, 0, 0.09, 520 - v * 40, 70, 0.55); sq(c, o, 0, 0.14, 180, 45, 0.5, 'triangle');
-  }] as [number, number, number, Gen]),
-  foeShot: [0, 1].map((v) => [0.3, 11025, 5, (c, o, nb) => {
-    nz(c, o, nb, 0, 0.06, 4200, 1600, 0.7, 0.8); nz(c, o, nb, 0.005, 0.2, 1300 - v * 200, 250, 0.9, 0.55);
-    sq(c, o, 0, 0.08, 330 - v * 30, 60, 0.45); sq(c, o, 0, 0.12, 120, 40, 0.4, 'triangle');
-  }] as [number, number, number, Gen]),
-  rifle: [0, 1].map((v) => [0.7, 16000, 6, (c, o, nb) => {
-    nz(c, o, nb, 0, 0.07, 8000, 2000, 0.6, 1.0); nz(c, o, nb, 0.006, 0.5, 1800 - v * 200, 160, 0.8, 0.8);
-    sq(c, o, 0, 0.14, 380, 45, 0.6); sq(c, o, 0, 0.3, 110, 32, 0.6, 'triangle');
-    nz(c, o, nb, 0.2, 0.25, 900, 250, 1, 0.16); // echo off the false fronts
-  }] as [number, number, number, Gen]),
-  longshot: [[1.2, 16000, 6, (c, o, nb) => {
-    nz(c, o, nb, 0, 0.09, 9000, 1500, 0.6, 1.0); nz(c, o, nb, 0.006, 0.8, 1500, 120, 0.8, 0.85);
-    sq(c, o, 0, 0.2, 300, 35, 0.65); sq(c, o, 0, 0.5, 90, 28, 0.6, 'triangle'); sq(c, o, 0, 0.55, 2600, 320, 0.12, 'sawtooth');
-    nz(c, o, nb, 0.28, 0.4, 800, 200, 1, 0.2); nz(c, o, nb, 0.55, 0.4, 600, 180, 1, 0.1);
-  }]],
-  shotgun: [[0.8, 11025, 6, (c, o, nb) => {
-    nz(c, o, nb, 0, 0.12, 5000, 900, 0.5, 1.0); nz(c, o, nb, 0.01, 0.55, 900, 110, 0.7, 0.9);
-    sq(c, o, 0, 0.2, 200, 30, 0.7); sq(c, o, 0, 0.35, 70, 25, 0.7, 'triangle');
-  }]],
+  pistol: [0, 1, 2].map((v) => [0.95, GUN_RATE, GUN_BITS, (c, o, nb) => gunShot(c, o, nb, { body: 0.13, bodyF: 5200, thumpF: 150, thump: 0.09, tail: 0.85, wet: 0.5, echo: 0.15, drive: 2.6 }, v)] as [number, number, number, Gen]),
+  foeShot: [0, 1].map((v) => [0.85, GUN_RATE, GUN_BITS, (c, o, nb) => gunShot(c, o, nb, { body: 0.12, bodyF: 3600, thumpF: 120, thump: 0.08, tail: 0.75, wet: 0.55, echo: 0.17, drive: 2.2 }, v + 1)] as [number, number, number, Gen]),
+  rifle: [0, 1].map((v) => [1.3, GUN_RATE, GUN_BITS, (c, o, nb) => gunShot(c, o, nb, { body: 0.2, bodyF: 6500, thumpF: 120, thump: 0.13, tail: 1.15, wet: 0.5, echo: 0.2, drive: 3, mech: [0.36, 0.47] }, v)] as [number, number, number, Gen]),
+  longshot: [[1.9, GUN_RATE, GUN_BITS, (c, o, nb) => { gunShot(c, o, nb, { body: 0.3, bodyF: 7500, thumpF: 100, thump: 0.2, tail: 1.6, wet: 0.6, echo: 0.24, drive: 3.4, mech: [0.5, 0.62] }); sq(c, o, 0, 0.5, 2600, 320, 0.05, 'sawtooth'); }]],
+  shotgun: [[1.4, GUN_RATE, GUN_BITS, (c, o, nb) => gunShot(c, o, nb, { body: 0.28, bodyF: 3400, thumpF: 85, thump: 0.2, tail: 1.2, wet: 0.5, echo: 0.19, drive: 3.4 })]],
   ricochet: [0, 1, 2].map((v) => [0.4, 16000, 5, (c, o) => { sq(c, o, 0, 0.32, 3400 + v * 500, 1300 + v * 200, 0.22, 'triangle'); sq(c, o, 0.02, 0.22, 2600 + v * 300, 1900, 0.08); }] as [number, number, number, Gen]),
   impact: [0, 1].map((v) => [0.12, 11025, 5, (c, o, nb) => { nz(c, o, nb, 0, 0.06, 3600 - v * 600, 900, 1, 0.6, 'bandpass'); sq(c, o, 0, 0.06, 260, 90, 0.5); }] as [number, number, number, Gen]),
   boom: [[1.4, 11025, 6, (c, o, nb) => {

@@ -62,8 +62,14 @@ export class Ride {
       const w = this.want.get(h) || 0;
       if (this.leapT < 0) h.x = Math.max(g.camX + 70, Math.min(g.camX + VW - 300, h.x + w * 300 * dt));
       if (h.onGround && Math.random() < 0.35) g.dust(h.x - 70, h.y);
-      if (h.onGround && Math.floor(this.t * 6.5) !== Math.floor((this.t - dt) * 6.5) && h.idx === 0) sfx.land();
+      // each stride the hooves kick up a cloud of trail dust and grit that streams back behind the horse
+      if (h.onGround && Math.floor(this.t * 6.5) !== Math.floor((this.t - dt) * 6.5)) {
+        if (h.idx === 0) sfx.land();
+        for (let i = 0; i < 4; i++) g.parts.push({ x: h.x + rnd(-80, 40), y: h.y - rnd(0, 8), vx: -rnd(180, 380), vy: -rnd(20, 110), life: rnd(0.5, 0.9), max: 0.9, kind: 'smoke', s: rnd(9, 17), col: i % 2 ? '#d8b088' : '#c09060' });
+        for (let i = 0; i < 3; i++) g.parts.push({ x: h.x + rnd(-60, 30), y: h.y - 4, vx: -rnd(120, 300), vy: -rnd(120, 260), life: 0.45, max: 0.45, kind: 'chip', s: rnd(1.5, 3), rot: rnd(0, 6), vr: rnd(-12, 12), g: 1400 });
+      }
     }
+    for (const f of g.foes) if (f.kind === 'rider' && !f.dead && Math.random() < 0.5) g.parts.push({ x: f.x - f.face * rnd(20, 70), y: GROUND - rnd(0, 6), vx: -this.speed * 0.4 + rnd(-60, 20), vy: -rnd(20, 80), life: rnd(0.4, 0.8), max: 0.8, kind: 'smoke', s: rnd(8, 14), col: '#caa070' });
     // logs and rocks stream past at the gallop
     for (const L of this.logs) {
       L.x -= this.speed * dt;

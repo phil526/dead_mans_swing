@@ -20,12 +20,13 @@ const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
 
 export interface Bullet { x: number; y: number; vx: number; vy: number; life: number; dmg: number; pierce: boolean; foe: boolean; kind: string; hit: Set<any>; owner?: Hero; r: number; t: number; grav?: number; fuse?: number; bounced?: boolean }
 interface Part { x: number; y: number; vx: number; vy: number; life: number; max: number; kind: string; s: number; col?: string; rot?: number; vr?: number; text?: string; g?: number }
-export interface Pickup { x: number; y: number; vy: number; kind: 'money' | 'pip' | 'heart' | 'gun'; val: number; t: number; onGround: boolean }
+export interface Pickup { x: number; y: number; vy: number; kind: 'money' | 'pip' | 'heart' | 'gun' | 'range'; val: number; t: number; onGround: boolean }
 
 // ---------------------------------------------------------------- heroes
 export class Hero {
   def: HeroDef; at: AtlasX; x: number; y: number; vx = 0; vy = 0; face = 1; onGround = true; plat: Plat | null = null;
   state = 'normal'; st = 0; hp = 4; maxHp = 4; lives = 3; inv = 2; fireCd = 0; pips = 2; score = 0; anim = 0; alive = true; out = false;
+  longR = false; // LONG BARREL pickup: extends the shot range until the life is lost
   aimX = 1; aimY = 0; kneelL = false; kneelT = 0; recoil = 0; rackT = 0; airJump = 1; flip = 0; frame = 6; dropT = 0; ladder: Ladder | null = null; charge = 0; flash = 0; firing = 0; gunAlt = 0;
   swing: { hook: Hook; ang: number; av: number; len: number } | null = null; lasso: { t: number; tx: number; ty: number; foe: Foe | null; hit: boolean } | null = null;
   weapon: Weapon = ''; ammo = 0; combo = 0; comboT = 0; downT = 0; reviveT = 0;
@@ -354,6 +355,7 @@ export class Game {
     let ax = h.face, ay = 0;
     if (up) { ay = -1; ax = Math.abs(p.x) > 0.3 ? h.face : 0; }
     else if (h.kneelL) { ay = 1; ax = Math.abs(p.x) > 0.3 ? h.face : h.face * 0.36; }
+    else if (crouch && Math.abs(p.x) > 0.3) { ay = 1; ax = h.face; } // crouched + Down-forward: shoot diagonally down
     else if (p.y > 0.5 && (!h.onGround || ledge)) { ay = 1; ax = Math.abs(p.x) > 0.3 ? h.face : !h.onGround ? h.face * 0.12 : 0; }
     h.aimX = ax; h.aimY = ay;
     // fire (a press right next to an outlaw is a pistol-whip; a weapon pickup fires while held)
@@ -375,7 +377,7 @@ export class Game {
       else h.frame = ay > 0 ? F.aimDown : h.vy < 0 ? F.rise : F.fall;
     } else if (h.kneelL) h.frame = h.kneelT > 0 ? F.kneel20! : Math.abs(ax) > 0.5 ? F.kneel45! : F.kneel70!;
     else if (ledge) h.frame = ax ? (Math.abs(h.vx) > 10 ? F.walkDD![Math.floor(h.anim * 7) % 4] : F.aimDD!) : F.aimSD!;
-    else if (crouch) h.frame = F.crouch;
+    else if (crouch) h.frame = ay > 0 && F.kneel45 !== undefined ? F.kneel45 : F.crouch;
     else if (Math.abs(h.vx) > 10) { const run = F.run[Math.floor(h.anim * (h.id === 'deuce' ? 12 : 11)) % 6]; if (ay < 0) { h.frame = ax ? F.aimD : F.aimU; h.legs = run; } else h.frame = run; }
     else if (ay < 0) h.frame = ax ? F.aimD : F.aimU;
     else if (h.firing > 0 || p.fire) h.frame = h.charge > 0.25 ? F.crouch : F.aimF;
@@ -398,7 +400,7 @@ export class Game {
     for (const pl of this.plats) if (h.vy >= 0 && h.x >= pl.x0 && h.x <= pl.x1 && Math.abs(h.y - pl.y) < 10) { h.y = pl.y; h.vy = 0; h.onGround = true; h.plat = pl; }
   }
   muzzle(h: Hero, ax: number, ay: number) {
-    if (this.bf?.ride) return h.face < 0 ? (ay < 0 ? { x: h.x - (ax ? 92 : 30), y: h.y - 168 } : h.id === 'mars' ? { x: h.x - 128, y: h.y - 127 } : { x: h.x - 100, y: h.y - 101 }) : { x: h.x + (ay < 0 && !ax ? 40 : 72), y: h.y - (ay < 0 ? 172 : 154) };
+    if (this.bf?.ride) return h.face < 0 ? (ay < 0 ? { x: h.x - (ax ? 92 : 30), y: h.y - 168 } : ART.atlas.horsebackrun ? (h.id === 'mars' ? { x: h.x - 110, y: h.y - 146 } : { x: h.x - 94, y: h.y - 146 }) : h.id === 'mars' ? { x: h.x - 128, y: h.y - 127 } : { x: h.x - 100, y: h.y - 101 }) : ay < 0 ? { x: h.x + (!ax ? 40 : 72), y: h.y - 172 } : ART.atlas.horsefire ? (h.id === 'mars' ? { x: h.x + 70, y: h.y - 110 } : { x: h.x + 80, y: h.y - 104 }) : { x: h.x + 72, y: h.y - 154 };
     const F = h.def.frames; let fr = h.frame;
     if (ay < 0) fr = ax ? F.aimD : F.aimU; else if (ay > 0) fr = (h.frame === F.aimSD || h.frame === F.aimDD || h.frame === F.kneel20 || h.frame === F.kneel45 || h.frame === F.kneel70 || (F.walkDD || []).includes(h.frame)) ? h.frame : Math.abs(ax) > 0.5 && F.aimDD !== undefined ? F.aimDD : F.aimDown;
     else if (h.onGround && h.pad.y > 0.5) fr = F.crouch;
@@ -416,7 +418,7 @@ export class Game {
     this.x.stats.shots++;
     if (h.id === 'mars') { this.marsBlast(h, m, vx, vy); return; }
     h.gunAlt ^= 1; m.y += h.gunAlt ? -5 : 4; { const sp = rnd(-0.04, 0.04); const c = Math.cos(sp), s = Math.sin(sp); [vx, vy] = [vx * c - vy * s, vx * s + vy * c]; } sfx.pistol();
-    this.bullets.push({ x: m.x, y: m.y, vx: vx * d.bulletSpeed, vy: vy * d.bulletSpeed, life: d.bulletLife, dmg: d.dmg, pierce: d.pierce, foe: false, kind: h.id, hit: new Set(), owner: h, r: 6, t: 0 });
+    this.bullets.push({ x: m.x, y: m.y, vx: vx * d.bulletSpeed, vy: vy * d.bulletSpeed, life: d.bulletLife * (h.longR ? 1.35 : 1), dmg: d.dmg, pierce: d.pierce, foe: false, kind: h.id, hit: new Set(), owner: h, r: 6, t: 0 });
     h.fireCd = d.fireGap;
     this.flashAt(m.x, m.y, vx, vy, 1);
     this.shell(h.x, h.y - 70, -h.face);
@@ -426,7 +428,7 @@ export class Game {
     const d = h.def;
     for (const a of [-0.17, 0, 0.17]) {
       const aa = a + rnd(-0.03, 0.03); const c = Math.cos(aa), s = Math.sin(aa); const sp = d.bulletSpeed * rnd(0.94, 1.06);
-      this.bullets.push({ x: m.x, y: m.y, vx: (vx * c - vy * s) * sp, vy: (vx * s + vy * c) * sp, life: d.bulletLife, dmg: 1, pierce: false, foe: false, kind: 'pellet3', hit: new Set(), owner: h, r: 7, t: 0 });
+      this.bullets.push({ x: m.x, y: m.y, vx: (vx * c - vy * s) * sp, vy: (vx * s + vy * c) * sp, life: h.longR ? d.bulletLife : d.bulletLife * 0.56, dmg: 1, pierce: false, foe: false, kind: 'pellet3', hit: new Set(), owner: h, r: 7, t: 0 });
     }
     for (let i = 0; i < 6; i++) { const a = Math.atan2(vy, vx) + rnd(-0.45, 0.45), sp = rnd(250, 520); this.parts.push({ x: m.x, y: m.y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, life: rnd(0.12, 0.22), max: 0.22, kind: 'spark', s: 2 }); }
     for (let i = 0; i < 3; i++) this.parts.push({ x: m.x + vx * 14, y: m.y + vy * 14, vx: vx * rnd(40, 110) + rnd(-20, 20), vy: vy * rnd(40, 110) - rnd(10, 40), life: rnd(0.5, 0.8), max: 0.8, kind: 'smoke', s: rnd(8, 13) });
@@ -526,7 +528,7 @@ export class Game {
   }
 
   killHero(h: Hero, from: number) {
-    h.alive = false; h.lives -= 1; h.st = 0; h.respawnT = 2.2; h.vx = Math.sign(h.x - from || -h.face) * 220; h.vy = -480; h.onGround = false; h.plat = null; h.swing = null; h.ladder = null; h.state = 'dead'; h.weapon = ''; h.combo = 0;
+    h.alive = false; h.lives -= 1; h.st = 0; h.respawnT = 2.2; h.vx = Math.sign(h.x - from || -h.face) * 220; h.vy = -480; h.onGround = false; h.plat = null; h.swing = null; h.ladder = null; h.state = 'dead'; h.weapon = ''; h.combo = 0; h.longR = false;
     this.msg(h.def.name + ' DOWN!', h.x, h.y - 150, '#ff5a5a', 1.4);
   }
   // ------------------------------------------------------------ foe logic
@@ -688,7 +690,8 @@ export class Game {
     this.msg('$' + val + (by && by.combo >= 5 ? ' x' + this.x.mult(by).toFixed(1) : ''), f.x, f.y - f.d.h - 10, '#ffe08a', 0.9);
   }
   drop(x: number, y: number) {
-    const r = Math.random(); const kind: Pickup['kind'] = r < 0.55 ? 'money' : r < 0.8 ? 'pip' : 'heart';
+    const r = Math.random(); const want = this.heroes.some((h) => h.alive && !h.out && !h.longR);
+    const kind: Pickup['kind'] = r < 0.52 ? 'money' : r < 0.74 ? 'pip' : r < 0.9 || !want ? 'heart' : 'range';
     this.pickups.push({ x, y, vy: -320, kind, val: kind === 'money' ? 500 : 1, t: 0, onGround: false });
   }
   updPickups(dt: number) {
@@ -700,6 +703,7 @@ export class Game {
         if (p.kind === 'money') { h.score += p.val; this.msg('+$' + p.val, p.x, p.y - 40, '#ffe08a', 1); sfx.coin(); }
         if (p.kind === 'pip') { h.pips = Math.min(3, h.pips + 1); this.msg('SPECIAL +1', p.x, p.y - 40, '#7ad6ff', 1); sfx.coin(); }
         if (p.kind === 'heart') { h.hp = Math.min(h.maxHp, h.hp + 1); this.msg('HEALTH +1', p.x, p.y - 40, '#ff7a7a', 1); sfx.coin(); }
+        if (p.kind === 'range') { h.longR = true; this.msg('LONG BARREL! MORE RANGE', p.x, p.y - 40, '#ffd36b', 1.4); sfx.rack(); }
         if (p.kind === 'gun') this.x.giveWeapon(h, (['scatter', 'repeater', 'dynb'] as const)[p.val]);
       }
     }
