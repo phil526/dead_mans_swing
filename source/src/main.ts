@@ -16,14 +16,26 @@ import { bossLook, drawBossBack, drawBossFront, drawBossBullet, drawChaseGround,
 const canvas = document.getElementById('game') as HTMLCanvasElement;
 const g = canvas.getContext('2d')!;
 let K = 1;
+// Edge on the Xbox: ask for the raw controller (not the cursor), keep inside the TV's safe area, draw at 960x540 and scale up
+const XBOX = /xbox/i.test(navigator.userAgent);
+let lowRes = XBOX; // also switched on anywhere the game can't hold its frame rate
 function resize() {
-  const s = Math.min(innerWidth / VW, innerHeight / VH);
+  const s = Math.min(innerWidth / VW, innerHeight / VH) * (XBOX ? 0.94 : 1);
   const cw = Math.floor(VW * s), ch = Math.floor(VH * s);
   canvas.style.width = cw + 'px'; canvas.style.height = ch + 'px';
-  K = Math.min(2, Math.max(1, (cw * (devicePixelRatio || 1)) / VW));
+  K = lowRes ? 1 : Math.min(2, Math.max(1, (cw * (devicePixelRatio || 1)) / VW));
   canvas.width = Math.round(VW * K); canvas.height = Math.round(VH * K);
 }
 addEventListener('resize', resize); resize();
+if (XBOX) {
+  // B can act as the browser's Back on the console, and B is also the roll button: swallow the Back so the page stays put
+  try { history.pushState({ dms: 1 }, ''); } catch { /* sandboxed */ }
+  addEventListener('popstate', () => { try { history.pushState({ dms: 1 }, ''); } catch { /* sandboxed */ } });
+  // full screen on the first press that the browser counts as a gesture
+  const fs = () => { const el = document.documentElement as any; if (!document.fullscreenElement && el.requestFullscreen) el.requestFullscreen().catch(() => { /* not allowed yet */ }); };
+  ['pointerdown', 'keydown'].forEach((ev) => addEventListener(ev, fs, { passive: true }));
+}
+let slowT = 0;
 skinButtons();
 const touchRoot = document.getElementById('touch')!;
 initTouch(touchRoot);
@@ -1095,11 +1107,16 @@ function drawClear(gm: Game) {
 }
 
 // ---------------------------------------------------------------- loop
-let last = performance.now();
+let last = performance.now(), last0 = last;
 function frame(now: number) {
   const dt = Math.min(0.05, (now - last) / 1000); last = now; t += dt;
   sfx.musicTick();
   const devs = scene === 'loading' ? [] : pollInput();
+  // a controller press also wakes the sound (Edge on the Xbox may only send controller input)
+  if (devs.some((d) => d.id.startsWith('gp') && (d.pad.fireP || d.pad.jumpP || d.pad.startP))) sfx.unlock();
+  // can't keep up at full resolution (a console or an old PC): drop to 960x540 and let the browser scale it
+  if (!lowRes && scene === 'game') { slowT = (now - last0) > 24 ? slowT + dt : Math.max(0, slowT - dt * 0.5); if (slowT > 2.5) { lowRes = true; resize(); } }
+  last0 = now;
   touchRoot.classList.toggle('inplay', scene === 'game' && !paused);
   if (scene === 'title') updateTitle(devs);
   else if (scene === 'help') updateHelp(devs);
