@@ -66,9 +66,9 @@ export function cpuPad(g: Game, h: Hero, dt: number): Pad {
     const ledge = !!h.plat && h.onGround;
     if (dy < -70) { p.y = -1; p.x = Math.abs(dx) > 90 ? face * 0.4 : 0; }
     else if (dy > 70 && (ledge || !h.onGround)) {
-      // below us: kneel on the ledge and shoot down (press down first, then fire)
+      // below us: Down only crouches on a ledge, so hop and shoot down from the air
+      if (ledge) { p.y = 0; p.x = 0; p.fire = false; p.jump = (B.t % 0.7) < 0.12; return edges(B, p, true); }
       p.y = 1; p.x = Math.abs(dx) > 60 ? face * 0.4 : 0;
-      if (ledge && !h.kneelL) { p.fire = false; return edges(B, p, true); }
     } else if (Math.abs(mdx) <= 24) p.x = face * 0.25; // turn to face him without running off
     p.fire = (B.t % 0.22) < 0.11;
     // never shoot through a townsperson

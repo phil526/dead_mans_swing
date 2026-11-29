@@ -2,6 +2,7 @@
 // the whole arena as his stage (depot roof, water tower, train roofs), card tricks, a breakable arena (water tower,
 // depot bell), henchmen whistled in by health, a hatless last stand, a train-top chase and a slow-motion finish.
 import { Ride } from './ride';
+import { Scenery, updScenery } from './scenery';
 import { GROUND, BOSS_X } from './level';
 import { ART } from './assets';
 import * as sfx from './audio';
@@ -51,7 +52,7 @@ export class BossFight {
   finish: { t: number; by: Hero | null; stamped: boolean; bonus: number } | null = null;
   hat: { x: number; y: number; vx: number; vy: number; rot: number; vr: number; floor: number; landed: boolean; plat: Plat | null } | null = null;
   dmgBy = new Map<Hero, number>();
-  ride: Ride | null = null; rodeDone = false; skipReq = false;
+  ride: Ride | null = null; rodeDone = false; skipReq = false; scen = new Scenery();
   later: Later[] = [];
 
   constructor(g: Game, f: Foe) {
@@ -97,6 +98,7 @@ export class BossFight {
     if (this.chase && this.stage !== 'escape' && this.stage !== 'laststop') this.updChase(dt);
     else if (this.chase && this.stage === 'laststop') { const C = this.chase; C.scroll += C.speed * dt; this.smoke(dt); }
     if ((this.stage === 'fight' || this.stage === 'chase') && !f.dead) this.thresholds();
+    if (this.ride || this.chase) updScenery(this, dt);
     this.updTower(dt); this.updFlood(dt); this.updBell(dt); this.updHat(dt);
   }
 
@@ -460,6 +462,11 @@ export class BossFight {
     // walk the heroes on to the roof so nobody is left between cars
     const P = C.cars[GAUNTLET].plat;
     for (const h of g.heroes) if (h.alive && !h.out && h.onGround && h.x < P.x0 + 60) { h.x = Math.min(P.x0 + 60, h.x + 220 * dt); if (h.plat !== P && h.x >= P.x0 + 4) { h.plat = P; h.y = P.y; } }
+    // caught up: he gets his second wind, back to full health (the bar fills during his speech)
+    if (t > 0.4 && f.hp < FOE.boss.hp) {
+      if (!(f as any).wind) { (f as any).wind = 1; g.msg('SECOND WIND!', f.x, f.y - 170, '#ff9a5a', 1.8); }
+      f.hp = Math.min(FOE.boss.hp, f.hp + FOE.boss.hp * dt / 1.3);
+    }
     if (t > 0.6) {
       if (!this.lineT) sfx.bossIntro();
       this.lineT += dt; const n = Math.min(this.line.length, Math.floor(this.lineT * TYPE_RATE));
@@ -471,7 +478,7 @@ export class BossFight {
     const skip = this.skipReq;
     if (t > said + 1.4 || skip) {
       this.line = ''; this.lineN = 0; this.lineT = 0;
-      this.carsDone = true; this.stage = 'chase'; this.lock = false; this.st = 0;
+      this.carsDone = true; this.stage = 'chase'; this.lock = false; this.st = 0; f.hp = FOE.boss.hp;
       f.state = 'act'; f.st = 0; f.cd = 1.0; (f as any).move = 2.2;
       g.banner = { text: 'LAST STOP', sub: 'GIDEON MAKES HIS STAND', t: 2.2 }; sfx.draw(); sfx.musicLevel(1, 0.05);
     }

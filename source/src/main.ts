@@ -10,6 +10,7 @@ import { skinButtons } from './buttons';
 import { GROUND, BOSS_X, WAVES } from './level';
 import * as sfx from './audio';
 import { drawBgTrain, drawStreetLife, drawFolk, drawTrain } from './lifedraw';
+import { drawSceneryBack, drawSceneryFront, drawSceneryLight } from './scenery';
 import { bossLook, drawBossBack, drawBossFront, drawBossBullet, drawChaseGround, drawChaseTrain, drawDim, drawBossOverlay } from './bossdraw';
 
 const canvas = document.getElementById('game') as HTMLCanvasElement;
@@ -442,11 +443,13 @@ function drawParts(gm: Game, cam: number) {
 function drawRide(gm: Game, cam: number) {
   const R = gm.bf!.ride!; const off = R.scroll;
   const gr = g.createLinearGradient(0, GROUND - 10, 0, VH); gr.addColorStop(0, '#d0945a'); gr.addColorStop(0.4, '#a8653a'); gr.addColorStop(1, '#5a2c1c'); g.fillStyle = gr; g.fillRect(0, GROUND - 14, VW, VH - GROUND + 14);
-  // mesas and saguaros drifting by in the middle distance
+  // mesas and saguaros drifting by in the middle distance (painted strips when the art is there)
+  if (!ART.atlas.strips) {
   g.fillStyle = 'rgba(110,48,52,0.55)';
   for (let k = Math.floor(off * 0.5 / 520) - 1; k < (off * 0.5 + VW) / 520 + 1; k++) { const h = (k * 7919) % 97; const x = k * 520 - off * 0.5 + (h % 120); const w = 120 + (h % 80), hh = 50 + (h % 50); g.beginPath(); g.moveTo(x, GROUND - 14); g.lineTo(x + 18, GROUND - 14 - hh); g.lineTo(x + w - 18, GROUND - 14 - hh); g.lineTo(x + w, GROUND - 14); g.fill(); }
   g.fillStyle = 'rgba(60,70,40,0.8)';
   for (let k = Math.floor(off * 0.8 / 340) - 1; k < (off * 0.8 + VW) / 340 + 1; k++) { const h = (k * 4241) % 89; const x = k * 340 - off * 0.8 + (h % 140); const y = GROUND - 12; g.fillRect(x - 5, y - 70, 10, 70); g.fillRect(x - 22, y - 50, 8, 22); g.fillRect(x - 22, y - 32, 18, 7); g.fillRect(x + 14, y - 60, 8, 26); g.fillRect(x + 4, y - 40, 18, 7); }
+  }
   // the trail: ruts, stones and sage whipping past
   g.strokeStyle = 'rgba(80,40,20,0.35)'; g.lineWidth = 2; for (const yy of [GROUND + 8, GROUND + 26]) { g.beginPath(); g.moveTo(0, yy); g.lineTo(VW, yy); g.stroke(); }
   for (let k = Math.floor(off / 70) - 1; k < (off + VW) / 70 + 1; k++) { const h = (k * 7919) % 97; const x = k * 70 - off + (h % 50); const y = GROUND + 12 + (h % 60); g.fillStyle = h % 3 ? 'rgba(90,100,40,0.6)' : 'rgba(70,35,20,0.5)'; g.fillRect(x, y, 8 + (h % 12), 3); }
@@ -564,7 +567,7 @@ function drawHUD(gm: Game) {
   }
   // boss bar
   const b = gm.boss;
-  if (b && b.state !== 'dead' && !(gm.bf && gm.bf.cine > 0.5)) {
+  if (b && b.state !== 'dead' && !(gm.bf && gm.bf.cine > 0.5 && gm.bf.stage !== 'laststop')) {
     const f = Math.max(0, b.hp / FOE.boss.hp); const w = 420, x = (VW - w) / 2, y = VH - 30;
     text('"GENTLEMAN" GIDEON VANCE', VW / 2, y - 8, 9, '#ffd36b');
     g.fillStyle = '#1a0d14'; g.fillRect(x - 3, y - 3, w + 6, 16); g.fillStyle = '#4a1020'; g.fillRect(x, y, w, 10);
@@ -577,8 +580,8 @@ function drawGame(gm: Game) {
   const cam = Math.round(gm.camX);
   const chase = gm.bf?.chase;
   const ride = gm.bf?.ride;
-  if (ride) { const bc = cam + Math.round(ride.scroll); drawSky(bc); drawRide(gm, cam); }
-  else if (chase) { const bc = cam + Math.round(chase.scroll); drawSky(bc); drawFarTown(bc); drawChaseGround(g, gm, cam); drawChaseTrain(g, gm, cam, t); }
+  if (ride) { const bc = cam + Math.round(ride.scroll); drawSky(bc); drawSceneryBack(g, gm, t); drawRide(gm, cam); }
+  else if (chase) { const bc = cam + Math.round(chase.scroll); drawSky(bc); if (ART.atlas.strips) drawSceneryBack(g, gm, t); else drawFarTown(bc); drawChaseGround(g, gm, cam, t); drawChaseTrain(g, gm, cam, t); }
   else {
     drawSky(cam); drawBgTrain(g, gm, cam); drawFarTown(cam); drawStreet(gm, cam); drawBuildings(gm, cam); drawBossBack(g, gm, cam, t); drawStreetLife(g, gm, cam, t);
     drawTrain(g, gm, cam, t); drawFolk(g, gm, cam);
@@ -592,7 +595,9 @@ function drawGame(gm: Game) {
   drawCovers(gm, cam);
   for (const h of gm.heroes) if (h.plat && gm.covers.some((c) => c.plat === h.plat)) drawHero(h, gm, cam);
   drawBossFront(g, gm, cam, t);
+  if (ride || chase) drawSceneryFront(g, gm, t);
   drawBullets(gm, cam); drawParts(gm, cam);
+  if (ride || chase) drawSceneryLight(g, gm, cam, t);
   for (const m of gm.msgs) { g.globalAlpha = Math.min(1, m.t * 3); text(m.text, m.x - cam, m.y, 10, m.col); g.globalAlpha = 1; }
   g.restore();
   if (gm.slowmo > 0) { g.fillStyle = 'rgba(120,0,20,0.12)'; g.fillRect(0, 0, VW, VH); }
