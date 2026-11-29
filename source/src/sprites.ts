@@ -111,3 +111,14 @@ export function battered(a: Atlas, level: number): Atlas {
   }
   arr[level] = { img: c, frames: a.frames }; return arr[level];
 }
+
+// painted props (bottles, dynamite, kegs, cards, guns...): frame i centred on (x, y), scaled and turned
+export const PROP = { brown: 0, green: 1, blue: 2, dyn: 3, bundle: 4, keg: 5, kegCrack: 6, log: 7, rock: 8, knife: 9, cardBack: 10, cardFront: 11, scatter: 12, repeater: 13, barrel: 14, trestle: 15 } as const;
+export function drawProp(ctx: CanvasRenderingContext2D, a: Atlas | undefined, i: number, x: number, y: number, s: number, rot = 0, sx = 1): boolean {
+  const f = a && a.frames[i]; if (!a || !f) return false;
+  const [fx, fy, w, h] = f;
+  ctx.save(); ctx.translate(x, y); if (rot) ctx.rotate(rot); ctx.scale(s * sx, s);
+  ctx.drawImage(a.img, fx, fy, w, h, -w / 2, -h / 2, w, h);
+  ctx.restore(); return true;
+}
+export function propH(a: Atlas | undefined, i: number): number { return a && a.frames[i] ? a.frames[i][3] : 0; }

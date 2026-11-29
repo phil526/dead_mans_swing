@@ -46,8 +46,9 @@ export function cpuPad(g: Game, h: Hero, dt: number): Pad {
   let wantX = lead ? lead.x - lead.face * 90 : h.x;
   if (tgt) {
     const dx = tgt.x - h.x; const keep = tgt.kind === 'knife' ? 200 : tgt.kind === 'boss' ? 300 : 260;
-    if (Math.abs(dx) < keep - 80) wantX = h.x - Math.sign(dx) * 80;
-    else if (Math.abs(dx) > keep + 160) wantX = h.x + Math.sign(dx) * 80;
+    const reach = h.id === 'mars' && !h.longR ? 300 : keep + 160; // Mars's shotgun is short-ranged until she finds a long barrel
+    if (Math.abs(dx) < Math.min(keep, reach - 100) - 80) wantX = h.x - Math.sign(dx) * 80;
+    else if (Math.abs(dx) > reach) wantX = h.x + Math.sign(dx) * 80;
     else wantX = h.x;
     if (lead && Math.abs(wantX - lead.x) > 340) wantX = lead.x + Math.sign(wantX - lead.x) * 340;
   }
@@ -67,6 +68,8 @@ export function cpuPad(g: Game, h: Hero, dt: number): Pad {
     if (dy < -70) { p.y = -1; p.x = Math.abs(dx) > 90 ? face * 0.4 : 0; }
     else if (dy > 70 && (ledge || !h.onGround)) {
       // below us: Down only crouches on a ledge, so hop and shoot down from the air
+      // roughly 45 degrees below: crouch and shoot diagonally down; otherwise hop and shoot down from the air
+      if (ledge && Math.abs(dx) > dy * 0.6 && Math.abs(dx) < dy * 1.7) { p.y = 1; p.x = face; p.fire = (B.t % 0.22) < 0.11; return edges(B, p, true); }
       if (ledge) { p.y = 0; p.x = 0; p.fire = false; p.jump = (B.t % 0.7) < 0.12; return edges(B, p, true); }
       p.y = 1; p.x = Math.abs(dx) > 60 ? face * 0.4 : 0;
     } else if (Math.abs(mdx) <= 24) p.x = face * 0.25; // turn to face him without running off

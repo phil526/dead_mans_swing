@@ -2,7 +2,7 @@
 // the train-top chase, and the cut-scene overlays (letterbox, dialogue, duel close-ups, DRAW!, the WANTED poster).
 import { ART, AtlasX } from './assets';
 import { drawBridge } from './scenery';
-import { drawFrame, drawFrameX } from './sprites';
+import { drawFrame, drawFrameX, drawProp, PROP } from './sprites';
 import { GROUND } from './level';
 import type { Game, Foe } from './game';
 import type { BossFight } from './boss';
@@ -123,7 +123,7 @@ export function drawBossBullet(g: CanvasRenderingContext2D, b: any, x: number, y
   }
   if (b.kind === 'flush') {
     g.save(); g.translate(x, y); g.rotate(Math.sin(t * 8 + y) * 0.08);
-    g.fillStyle = '#fbf4e6'; g.fillRect(-14, -19, 28, 38); g.strokeStyle = '#c9a060'; g.lineWidth = 2; g.strokeRect(-14, -19, 28, 38);
+    if (!drawProp(g, ART.atlas.props, PROP.cardFront, 0, 0, 0.62)) { g.fillStyle = '#fbf4e6'; g.fillRect(-14, -19, 28, 38); g.strokeStyle = '#c9a060'; g.lineWidth = 2; g.strokeRect(-14, -19, 28, 38); }
     g.fillStyle = '#c0182a'; g.font = 'bold 14px monospace'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(b.rank || 'A', 0, -3);
     g.beginPath(); g.moveTo(0, 6); g.lineTo(5, 12); g.lineTo(0, 17); g.lineTo(-5, 12); g.closePath(); g.fill();
     g.restore(); return true;
@@ -158,13 +158,30 @@ export function drawChaseTrain(g: CanvasRenderingContext2D, gm: Game, cam: numbe
     const ca = ART.atlas.coaches;
     if (c.civ >= 0 && ca) {
       const y = GROUND - 2 + bob; drawFrame(g, ca, c.civ, x + c.w / 2, y, false, 1);
-      // passengers duck below the sill when shooting starts; a hit window stays empty, glass cracked
+      // passengers panic (scared faces at the glass), then pull the roller blinds down; a hit window stays empty, glass cracked
+      const px = ART.atlas.pax;
       for (const p of c.pax) {
-        const d = p.hit > 0 ? 1 : p.duck; if (d < 0.02) continue;
-        const x0 = p.x0 - cam + 2, x1 = p.x1 - cam - 2, y0 = p.y0 + bob + 2, y1 = p.y1 + bob - 2;
-        g.save(); g.beginPath(); g.rect(x0, y0, x1 - x0, y1 - y0); g.clip();
-        g.fillStyle = c.civ ? '#2a1420' : '#2a1c16'; g.fillRect(x0, y0, x1 - x0, y1 - y0);
-        drawFrame(g, ca, c.civ, x + c.w / 2, y + d * (y1 - y0) * 0.85, false, 1);
+        if (p.fear < 0.02 && p.hit <= 0) continue;
+        const x0 = p.x0 - cam + 2, x1 = p.x1 - cam - 2, y0 = p.y0 + bob + 2, y1 = p.y1 + bob - 2, w = x1 - x0, h = y1 - y0;
+        g.save(); g.beginPath(); g.rect(x0, y0, w, h); g.clip();
+        if (p.hit > 0 || p.fear > 0.02) {
+          g.fillStyle = c.civ ? '#3a1c22' : '#3a2618'; g.fillRect(x0, y0, w, h);
+          g.fillStyle = 'rgba(255,200,120,0.18)'; g.fillRect(x0, y0, w, h * 0.5);
+          if (p.hit <= 0 && px) {
+            // a scared passenger, shaking, filling the window from the chest up
+            // the painted passenger comes in its own little window: show just the inside (curtains, face, hands) through ours
+            const f = px.frames[p.v % 6]; const shake = Math.sin(t * 40 + p.x0) * 1.2 * p.fear;
+            const sx = f[0] + f[2] * 0.075, sy = f[1] + f[3] * 0.13, sw = f[2] * 0.85, sh = f[3] * 0.72;
+            const dh = h + 4, dw = Math.max(w + 4, dh * sw / sh * 0.9);
+            g.drawImage(px.img as CanvasImageSource, sx, sy, sw, sh, (x0 + x1 - dw) / 2 + shake, y1 + 2 - dh + (1 - p.fear) * h * 0.6, dw, dh);
+          }
+          if (p.blind > 0) {
+            const bh = h * p.blind;
+            if (px && px.frames[6]) { const f = px.frames[6], fx = f[0] + f[2] * 0.08, fw = f[2] * 0.84, fy = f[1] + f[3] * 0.04, fh = f[3] * 0.88; g.drawImage(px.img as CanvasImageSource, fx, fy + fh * (1 - p.blind), fw, fh * p.blind, x0 - 1, y0, w + 2, bh); }
+            else { g.fillStyle = '#e8d6a8'; g.fillRect(x0, y0, w, bh); g.fillStyle = 'rgba(120,80,40,0.35)'; for (let yy = y0 + 6; yy < y0 + bh; yy += 8) g.fillRect(x0, yy, w, 1); g.fillStyle = '#5a3420'; g.fillRect(x0, y0 + bh - 4, w, 4); }
+            g.fillStyle = '#d8b060'; g.fillRect((x0 + x1) / 2 - 1.5, y0 + bh - 1, 3, 4);
+          }
+        }
         g.restore();
         if (p.hit > 0) { g.strokeStyle = 'rgba(230,240,255,0.85)'; g.lineWidth = 1.5; const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2 - 6; g.beginPath(); for (let k = 0; k < 6; k++) { const a = k * 1.05 + 0.3; g.moveTo(cx, cy); g.lineTo(cx + Math.cos(a) * 22, cy + Math.sin(a) * 22); } g.stroke(); }
       }
