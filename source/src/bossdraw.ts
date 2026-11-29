@@ -1,6 +1,7 @@
 // Drawing for the Gideon showdown (boss.ts): his poses, wind-up tells, the water tower, the flood, the depot bell,
 // the train-top chase, and the cut-scene overlays (letterbox, dialogue, duel close-ups, DRAW!, the WANTED poster).
 import { ART, AtlasX } from './assets';
+import { drawBridge } from './scenery';
 import { drawFrame, drawFrameX } from './sprites';
 import { GROUND } from './level';
 import type { Game, Foe } from './game';
@@ -131,17 +132,21 @@ export function drawBossBullet(g: CanvasRenderingContext2D, b: any, x: number, y
 }
 
 // ---------------------------------------------------------------- the train-top chase
-export function drawChaseGround(g: CanvasRenderingContext2D, gm: Game, cam: number) {
+export function drawChaseGround(g: CanvasRenderingContext2D, gm: Game, cam: number, t: number) {
   const C = gm.bf?.chase; if (!C) return; const off = cam + C.scroll;
   const gr = g.createLinearGradient(0, GROUND - 10, 0, VH); gr.addColorStop(0, '#c98a4c'); gr.addColorStop(0.4, '#9a5a32'); gr.addColorStop(1, '#4e2618'); g.fillStyle = gr; g.fillRect(0, GROUND - 14, VW, VH - GROUND + 14);
   // sagebrush and rocks streaming past
   for (let k = Math.floor(off / 90) - 1; k < (off + VW) / 90 + 1; k++) { const h = (k * 7919) % 97; const x = k * 90 - off + (h % 50); const y = GROUND + 22 + (h % 50); g.fillStyle = h % 3 ? 'rgba(80,90,40,0.6)' : 'rgba(70,35,20,0.5)'; g.fillRect(x, y, 8 + (h % 9), 3); }
-  // ballast, sleepers and rails
+  const br = drawBridge(g, gm, t);
+  // ballast (or the bridge deck), then sleepers smeared by the speed, then the rails
   g.fillStyle = '#6a4a3a'; g.fillRect(0, GROUND - 6, VW, 20);
-  g.fillStyle = '#3a2216'; for (let x = -((off) % 26); x < VW; x += 26) g.fillRect(x, GROUND - 4, 14, 14);
+  if (br) { g.fillStyle = '#4a2c1c'; g.fillRect(br[0], GROUND - 6, br[1] - br[0], 14); g.fillStyle = '#7a5032'; g.fillRect(br[0], GROUND - 6, br[1] - br[0], 3); }
+  const so = off % 26;
+  for (const [dx, a] of [[0, 1], [7, 0.35], [14, 0.18]] as [number, number][]) { g.globalAlpha = a; g.fillStyle = '#3a2216'; for (let x = -so + dx; x < VW; x += 26) g.fillRect(x, GROUND - 4, 14, 14); }
+  g.globalAlpha = 1; g.fillStyle = 'rgba(160,120,90,0.35)'; for (let x = -so; x < VW; x += 26) g.fillRect(x, GROUND - 4, 14, 2);
   g.fillStyle = '#a8a8b8'; g.fillRect(0, GROUND - 5, VW, 3); g.fillStyle = '#505060'; g.fillRect(0, GROUND - 2, VW, 2);
-  // fence posts whipping by up front
-  g.fillStyle = '#4a2a18'; for (let k = Math.floor((off * 1.4) / 300) - 1; k < (off * 1.4 + VW) / 300 + 1; k++) { const x = k * 300 - off * 1.4; g.fillRect(x, GROUND + 30, 7, 46); }
+  // fence posts whipping by up front (none over the canyon)
+  g.fillStyle = '#4a2a18'; for (let k = Math.floor((off * 1.4) / 300) - 1; k < (off * 1.4 + VW) / 300 + 1; k++) { const x = k * 300 - off * 1.4; if (br && x > br[0] - 10 && x < br[1]) continue; g.fillRect(x, GROUND + 30, 7, 46); }
 }
 export function drawChaseTrain(g: CanvasRenderingContext2D, gm: Game, cam: number, t: number) {
   const C = gm.bf?.chase; const at = ART.atlas.train; if (!C || !at) return;

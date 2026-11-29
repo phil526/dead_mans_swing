@@ -34,7 +34,7 @@ export class Hero {
   get id() { return this.def.id; }
   // invincibility frames: after a hit, and all through a dash or forward roll
   get iframe() { return this.inv > 0 || this.state === 'dash' || this.state === 'roll' || this.state === 'slide' || this.state === 'downed'; }
-  box() { const h = this.state === 'slide' || this.state === 'roll' ? 40 : (this.pad.y > 0.5 && this.onGround && !this.plat && this.state === 'normal') || (this.kneelL && this.state === 'normal') ? 66 : 96; return { x0: this.x - 18, x1: this.x + 18, y0: this.y - h, y1: this.y }; }
+  box() { const h = this.state === 'slide' || this.state === 'roll' ? 40 : (this.pad.y > 0.5 && this.onGround && this.state === 'normal') || (this.kneelL && this.state === 'normal') ? 66 : 96; return { x0: this.x - 18, x1: this.x + 18, y0: this.y - h, y1: this.y }; }
 }
 
 // ---------------------------------------------------------------- foes
@@ -207,8 +207,12 @@ export class Game {
     if (h.out) return;
     if (!h.alive) {
       h.respawnT -= dt;
-      if (h.st < 0.5) { h.vy += G * dt; h.x += h.vx * dt; h.y = Math.min(GROUND, h.y + h.vy * dt); h.frame = F.knock; }
-      else h.frame = F.down;
+      // knocked flat: fall all the way down onto the roof (or the street) before lying still, never left hanging in the air
+      if (!h.onGround) {
+        if (this.bf?.chase) { let best = null as Plat | null, bd = 1e9; for (const pl of this.plats) { const dd = h.x < pl.x0 ? pl.x0 - h.x : h.x > pl.x1 ? h.x - pl.x1 : 0; if (dd < bd) { bd = dd; best = pl; } } if (best && h.y <= best.y + 2) h.x += (clamp(h.x, best.x0 + 24, best.x1 - 24) - h.x) * Math.min(1, dt * 10); }
+        h.dropT = 0; this.physics(h, dt); h.vx *= 0.985;
+      }
+      h.frame = h.onGround && h.st > 0.3 ? F.down : F.knock;
       if (h.respawnT <= 0) {
         if (h.lives > 0 || this.god) { h.alive = true; h.hp = h.maxHp; h.inv = 3; h.state = 'normal'; h.y = 40; h.vy = 0; h.onGround = false; h.x = clamp(h.x, this.camX + 80, this.camX + VW - 80); h.pips = Math.max(h.pips, 2); }
         else h.out = true;
@@ -308,8 +312,8 @@ export class Game {
     }
     // --- normal movement
     const crouch = p.y > 0.5 && h.onGround;
-    // on a roof, balcony, barrel or any raised ledge, Down aims down instead of crouching
-    const ledge = crouch && !!h.plat && F.aimSD !== undefined;
+    // Down always crouches, up on a roof too (no standing shoot-down; jump and hold Down to fire downwards)
+    const ledge = false as boolean;
     // pressing Down on a raised platform before shooting drops you to one knee (already shooting: you stay standing)
     if (!ledge) h.kneelL = false;
     else if (p.downP && !p.fire && h.firing <= 0 && F.kneel45 !== undefined) { h.kneelL = true; h.kneelT = 0.1; }
@@ -522,7 +526,7 @@ export class Game {
   }
 
   killHero(h: Hero, from: number) {
-    h.alive = false; h.lives -= 1; h.st = 0; h.respawnT = 2.2; h.vx = Math.sign(h.x - from || -h.face) * 220; h.vy = -480; h.state = 'dead'; h.weapon = ''; h.combo = 0;
+    h.alive = false; h.lives -= 1; h.st = 0; h.respawnT = 2.2; h.vx = Math.sign(h.x - from || -h.face) * 220; h.vy = -480; h.onGround = false; h.plat = null; h.swing = null; h.ladder = null; h.state = 'dead'; h.weapon = ''; h.combo = 0;
     this.msg(h.def.name + ' DOWN!', h.x, h.y - 150, '#ff5a5a', 1.4);
   }
   // ------------------------------------------------------------ foe logic
