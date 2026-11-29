@@ -10,6 +10,7 @@ import { BIND, bindName } from './input';
 import type { Act, Kind } from './input';
 
 const VW = 960, VH = 540;
+const FLOOR = GROUND + 300; // the Silver Creek canyon floor (boss.ts CANYON_FLOOR)
 type TextFn = (s: string, x: number, y: number, size?: number, col?: string, align?: CanvasTextAlign, outline?: string) => void;
 
 // ---------------------------------------------------------------- Gideon's pose
@@ -182,9 +183,19 @@ export function drawChaseTrain(g: CanvasRenderingContext2D, gm: Game, cam: numbe
     // B9: over the broken end the cars nose down into the canyon one after another
     const over = bk !== null && Rn && (Rn.ph === 'bail' || Rn.ph === 'crash') ? x + c.w - bk : 0;
     let tilted = false;
+    // the engine goes over in painted frames: tipping on the edge here, then falling free (drawWreck)
+    const cr = ART.atlas.crash;
+    if (cr && i === C.cars.length - 1 && over > 0) {
+      if (Rn!.eg) return;
+      if (over > c.w * 0.12) {
+        const ang = Math.min(0.3, ((over - c.w * 0.12) / (c.w * 0.43)) * 0.3);
+        g.save(); g.translate(bk!, GROUND); g.rotate(ang); g.translate(-bk!, -GROUND);
+        drawFrame(g, cr, 0, x + c.w / 2, GROUND - 2, false, c.w / cr.frames[0][2]); g.restore(); return;
+      }
+    }
     if (over > 0) {
       const ang = Math.min(1.35, over / (c.w * 0.7)) * 0.95, drop = Math.max(0, over - c.w) * 1.6;
-      if (drop > VH) return;
+      if (c.landed || GROUND + drop > FLOOR + 40) return;
       g.save(); g.translate(bk!, GROUND); g.rotate(ang); g.translate(-bk!, -GROUND + drop); tilted = true;
     }
     const bob = Math.sin(t * 26 + i * 1.7) * 1.2;
@@ -237,18 +248,32 @@ export function brokenAt(gm: Game, cam: number): number | null {
 }
 function drawBroken(g: CanvasRenderingContext2D, bk: number, off: number) {
   const L = Math.max(0, bk - BK_LEN), R = VW; if (L >= R) return;
-  // the drop: canyon air, the far wall, a ribbon of river far below
-  const gr = g.createLinearGradient(0, GROUND - 6, 0, VH); gr.addColorStop(0, '#8a4a3a'); gr.addColorStop(0.5, '#4a2430'); gr.addColorStop(1, '#22142a');
-  g.fillStyle = gr; g.fillRect(L, GROUND - 6, R - L, VH - GROUND + 6);
-  g.fillStyle = '#3a6a8a'; g.fillRect(L, VH - 14, R - L, 14); g.fillStyle = 'rgba(220,240,255,0.5)';
-  for (let k = Math.floor(off / 60); k < (off + VW) / 60 + 1; k++) { const x = k * 60 - off + ((k * 37) % 30); if (x > L && x < R - 14) g.fillRect(x, VH - 10 + ((k * 13) % 5), 14 + (k % 3) * 6, 2); }
-  // the near canyon lip, then the intact trestle under the deck up to the painted broken end
-  g.fillStyle = '#6a3a22'; g.beginPath(); g.moveTo(bk - BK_LEN - 30, GROUND - 6); g.lineTo(bk - BK_LEN + 40, GROUND - 6); g.lineTo(bk - BK_LEN - 10, VH); g.lineTo(bk - BK_LEN - 60, VH); g.fill();
+  // the land under the track, for when the camera drops into the canyon
+  if (L > 0) { g.fillStyle = '#3a2228'; g.fillRect(0, VH - 4, L, FLOOR + 420 - VH); }
+  // the drop: canyon air down to the floor far below, the far wall in bands of rock, a ribbon of river at the bottom
+  const gr = g.createLinearGradient(0, GROUND - 6, 0, FLOOR); gr.addColorStop(0, '#7a3c38'); gr.addColorStop(0.4, '#4a2230'); gr.addColorStop(1, '#1e0e1c');
+  g.fillStyle = gr; g.fillRect(L, GROUND - 6, R - L, FLOOR - GROUND + 6);
+  // the far wall of the canyon: a jagged shelf of rock part way down, darker below
+  const o2 = off * 0.85; g.fillStyle = 'rgba(28,10,22,0.55)'; g.beginPath(); g.moveTo(L, FLOOR);
+  for (let k = Math.floor((o2 + L) / 46) - 1; k < (o2 + R) / 46 + 2; k++) { const x = k * 46 - o2; const n = ((k * 73) % 37) + ((k * 29) % 23); g.lineTo(Math.max(L, Math.min(R, x)), GROUND + 70 + n * 1.6); }
+  g.lineTo(R, FLOOR); g.closePath(); g.fill();
+  g.strokeStyle = 'rgba(190,90,70,0.35)'; g.lineWidth = 2; g.beginPath();
+  for (let k = Math.floor((o2 + L) / 46) - 1; k < (o2 + R) / 46 + 2; k++) { const x = k * 46 - o2; if (x < L || x > R) continue; const n = ((k * 73) % 37) + ((k * 29) % 23); if (x - 46 >= L) g.lineTo(x, GROUND + 70 + n * 1.6); else g.moveTo(x, GROUND + 70 + n * 1.6); }
+  g.stroke();
+  g.fillStyle = 'rgba(30,10,24,0.32)';
+  for (let j = 0; j < 8; j++) { const y = GROUND + 34 + j * 42; for (let k = Math.floor((off * 0.8) / 170) - 1; k < (off * 0.8 + VW) / 170 + 1; k++) { const x = k * 170 - off * 0.8 + ((k * 53 + j * 31) % 70); if (x + 120 > L && x < R) g.fillRect(Math.max(L, x), y + ((k + j) % 3) * 4, 60 + ((k * 7 + j * 13) % 70), 3); } }
+  g.fillStyle = '#2a1820'; g.fillRect(L, FLOOR, R - L, 420);
+  g.fillStyle = '#3a6a8a'; g.fillRect(L, FLOOR - 14, R - L, 14); g.fillStyle = 'rgba(220,240,255,0.5)';
+  for (let k = Math.floor(off / 60); k < (off + VW) / 60 + 1; k++) { const x = k * 60 - off + ((k * 37) % 30); if (x > L && x < R - 14) g.fillRect(x, FLOOR - 10 + ((k * 13) % 5), 14 + (k % 3) * 6, 2); }
+  // boulders on the canyon floor
+  g.fillStyle = '#4a2a28'; for (let k = Math.floor(off / 140) - 1; k < (off + VW) / 140 + 1; k++) { const x = k * 140 - off + ((k * 61) % 80); if (x > L + 20 && x < R) { const r = 10 + ((k * 17) % 16); g.beginPath(); g.ellipse(x, FLOOR - 12, r * 1.5, r, 0, Math.PI, 0); g.fill(); } }
+  // the near canyon lip, then the intact trestle under the deck (legs right down to the floor) up to the painted broken end
+  g.fillStyle = '#6a3a22'; g.beginPath(); g.moveTo(bk - BK_LEN - 30, GROUND - 6); g.lineTo(bk - BK_LEN + 40, GROUND - 6); g.lineTo(bk - BK_LEN - 10, FLOOR + 420); g.lineTo(bk - BK_LEN - 60, FLOOR + 420); g.fill();
   const sp = ART.atlas.setpieces;
   if (sp) {
     const f = sp.frames[1]; const sc = 160 / f[3]; const W = f[2] * sc; const a = bk - BK_LEN + 20, b = bk - BK_DECK + 30;
-    g.save(); g.beginPath(); g.rect(Math.max(0, a), GROUND - 8, Math.max(0, b - Math.max(0, a)), VH); g.clip();
-    for (let x = a; x < b; x += W) drawFrame(g, sp, 1, x + W / 2, GROUND - 8 + 160, false, sc);
+    g.save(); g.beginPath(); g.rect(Math.max(0, a), GROUND - 8, Math.max(0, b - Math.max(0, a)), FLOOR - GROUND - 4); g.clip();
+    for (let y = GROUND - 8 + 160; y < FLOOR + 160; y += 150) for (let x = a; x < b; x += W) drawFrame(g, sp, 1, x + W / 2, y, false, sc);
     g.restore();
   }
 }
@@ -257,6 +282,52 @@ function drawBrokenEnd(g: CanvasRenderingContext2D, bk: number) {
   if (at) { const f = at.frames[3]; drawFrame(g, at, 3, left + f[4] * BK_SC, GROUND - 8 + f[3] * BK_SC, false, BK_SC); return; }
   g.fillStyle = '#4a2c1c'; g.fillRect(left, GROUND - 6, BK_DECK, 14); g.fillStyle = '#a8a8b8'; g.fillRect(left, GROUND - 5, BK_DECK, 3);
 }
+// B9: the engine falling into the canyon, the fireball climbing out over the rim, the smoke column, the fire glow on the walls
+export function drawWreck(g: CanvasRenderingContext2D, gm: Game, cam: number, t: number, front: boolean) {
+  const bf = gm.bf, Rn = bf?.run, ca = ART.atlas.crash, C = bf?.chase; if (!bf || !Rn || !Rn.eg || !ca || !C) return;
+  const E = Rn.eg; const eng = C.cars[C.cars.length - 1]; const k = eng.w / ca.frames[0][2];
+  const x = bf.breakX() + E.dx - cam;
+  if (!front) {
+    if (!E.hit) {
+      // nose first, then straight down, then over onto her back
+      const fr = E.t < 0.2 ? 1 : E.t < 0.46 ? 2 : 3; const rot = fr === 1 ? Math.min(0.15, E.t * 0.6) : fr === 3 ? Math.min(0.2, (E.t - 0.46) * 0.5) : 0;
+      const f = ca.frames[fr]; drawFrameX(g, ca, fr, x, E.y + f[3] * k * 0.5, false, k, k, rot, 1, f[3] * k * 0.5); return;
+    }
+    const h = E.hit;
+    // the smoke column: dark against the dusk sky, growing and leaning with the wind
+    if (h > 0.3) { const a = Math.min(0.95, (h - 0.3) * 1.4); const s = Math.min(1.45, 0.9 + h * 0.16) * k; g.globalAlpha = a; drawFrameX(g, ca, 5, x + h * 8, FLOOR + 30, false, s * (1 + Math.sin(t * 2) * 0.02), s, 0.04, 1); g.globalAlpha = 1; }
+    // what's left of her, burning on the canyon floor
+    drawFrameX(g, ca, 3, x, FLOOR + 6, false, k * 0.95, k * 0.82, 0.08, 1);
+    g.fillStyle = 'rgba(20,6,10,0.35)'; g.beginPath(); g.ellipse(x, FLOOR - 4, 190 * k, 22, 0, 0, Math.PI * 2); g.fill();
+    return;
+  }
+  if (!E.hit) return;
+  const h = E.hit;
+  // the fireball rises up out of the canyon and over the rim
+  if (h < 2.1) {
+    const grow = Math.min(1, h / 0.45); const s = (0.45 + grow * 0.5) * k; const lift = Math.min(1, h / 1.1) * 260;
+    const a = h < 1.3 ? 1 : Math.max(0, 1 - (h - 1.3) / 0.8);
+    g.globalAlpha = a; drawFrameX(g, ca, 4, x, FLOOR + 40 - lift, false, s, s, Math.sin(t * 7) * 0.02, 1); g.globalAlpha = 1;
+  }
+  // fire glow on the canyon walls and up the rim, flickering
+  const glow = (h < 0.5 ? 1 : Math.max(0.35, 1 - (h - 0.5) * 0.25)) * (0.85 + 0.15 * Math.sin(t * 23) * Math.sin(t * 7));
+  g.globalCompositeOperation = 'lighter';
+  const R1 = 560; const gr = g.createRadialGradient(x, FLOOR - 120, 20, x, FLOOR - 120, R1);
+  gr.addColorStop(0, `rgba(255,170,70,${0.55 * glow})`); gr.addColorStop(0.5, `rgba(255,100,40,${0.22 * glow})`); gr.addColorStop(1, 'rgba(255,80,30,0)');
+  g.fillStyle = gr; g.fillRect(x - R1, FLOOR - 120 - R1, R1 * 2, R1 * 2);
+  g.globalCompositeOperation = 'source-over';
+}
+
+// horses whose riders leapt onto the train, galloping on riderless and dropping back
+export function drawLoose(g: CanvasRenderingContext2D, gm: Game, cam: number, t: number) {
+  const bf = gm.bf, bo = ART.atlas.boarders; if (!bf || !bo || !bf.loose.length) return;
+  for (const L of bf.loose) {
+    const x = L.x - cam; if (x < -200 || x > VW + 200) continue;
+    g.fillStyle = 'rgba(40,15,10,0.28)'; g.beginPath(); g.ellipse(x, GROUND + 2, 60, 5, 0, 0, Math.PI * 2); g.fill();
+    drawFrame(g, bo, 4 + (Math.floor(t * 8 + L.x * 0.01) % 2), x, GROUND, false, 1, Math.min(1, (8 - L.t) * 2));
+  }
+}
+
 // the controller / key name for an action on this player's device
 function btn(devId: string, act: Act): string {
   if (devId === 'touch') return act === 'fire' ? 'FIRE' : act === 'jump' ? 'JUMP' : act === 'move' ? 'ROLL' : 'SPECIAL';
@@ -308,7 +379,7 @@ export function drawRunOverlay(g: CanvasRenderingContext2D, gm: Game, t: number,
   }
   // the crash: a white-hot flash as the engine hits the canyon floor
   if (Rn.flash > 0) { g.fillStyle = `rgba(255,240,210,${Rn.flash})`; g.fillRect(0, 0, VW, VH); }
-  if (Rn.ph === 'crash' && Rn.pt > 0.6) { g.globalAlpha = Math.min(1, (Rn.pt - 0.6) * 2); text('THE 4:15 TOOK THE LONG WAY DOWN', VW / 2, 200, 14, '#ffd36b', 'center', '#1a0d14'); g.globalAlpha = 1; }
+  if (Rn.ph === 'crash' && Rn.pt > 0.6) { g.globalAlpha = Math.min(1, (Rn.pt - 0.6) * 2); text('THE 4:15 TOOK THE LONG WAY DOWN', VW / 2, 112, 14, '#ffd36b', 'center', '#1a0d14'); g.globalAlpha = 1; }
 }
 
 // ---------------------------------------------------------------- the duel's darkened street (drawn under the actors)

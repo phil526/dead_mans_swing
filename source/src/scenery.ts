@@ -13,6 +13,7 @@ const rnd = (a: number, b: number) => a + Math.random() * (b - a);
 const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
 const GAUNTLET = 6;
 const RIDE_LEN = 24;
+const STORM = false; // Philip, 29 Nov: no lightning on this stage
 
 export type PieceKind = 'homestead' | 'station' | 'bridge' | 'tunnel' | 'herd' | 'ranch';
 // x0/x1 in "ground" units: screen x = x - off * par (+ run, for things that move on their own, like the wild horses)
@@ -66,7 +67,7 @@ export function updScenery(bf: BossFight, dt: number) {
   // a storm far off on the horizon: lightning now and then
   if (S.flash > 0) S.flash = Math.max(0, S.flash - dt * 3.2);
   if (S.bolt) { S.bolt.t -= dt; if (S.bolt.t <= 0) S.bolt = null; }
-  if ((bf.ride && bf.ride.t > 9) || bf.chase) {
+  if (STORM && ((bf.ride && bf.ride.t > 9) || bf.chase)) {
     S.boltIn -= dt;
     if (S.boltIn <= 0) { S.boltIn = rnd(5, 9); S.bolt = { x: rnd(60, VW * 0.55), f: Math.random() < 0.5 ? 0 : 1, t: 0.32 }; S.flash = 1; sfx.thunder(); }
   }
@@ -296,7 +297,9 @@ export function drawSceneryFront(g: CanvasRenderingContext2D, gm: Game, t: numbe
   // the runaway engine's broken bridge: the canyon opens 900px before the break
   const Rn = bf.run; const bkL = Rn && Rn.ph !== 'wait' && Rn.ph !== 'end' ? bf.breakX() - gm.camX - 900 : null;
   // brush and boulders whipping past right in front (not over a canyon)
-  if (bkL !== null) { if (bkL > -10) { g.save(); g.beginPath(); g.rect(-10, 0, bkL + 10, VH); g.clip(); strip(g, 2, 1.7, off, VH + 8, 0.75); g.restore(); } }
+  const cy = Rn?.camY || 0; // the camera has dropped into the canyon: no foreground brush or poles hanging in mid-air
+  if (cy > 2) { if (bf.ride) return; }
+  else if (bkL !== null) { if (bkL > -10) { g.save(); g.beginPath(); g.rect(-10, 0, bkL + 10, VH); g.clip(); strip(g, 2, 1.7, off, VH + 8, 0.75); g.restore(); } }
   else if (bridge) {
     const a = sx(bridge, off, bridge.x0), b = sx(bridge, off, bridge.x1);
     g.save(); g.beginPath(); g.rect(-10, 0, Math.max(-10, a + 10), VH); g.rect(b - 10, 0, VW + 20 - (b - 10), VH); g.clip();
@@ -309,13 +312,14 @@ export function drawSceneryFront(g: CanvasRenderingContext2D, gm: Game, t: numbe
   }
   if (!bf.chase) return;
   // in the chase the herd gallops along in front of the train, down in the brush
-  for (const p of bf.scen.pieces) if (p.kind === 'herd') { const x0 = sx(p, off, p.x0); if (x0 < VW + 100 && x0 + 900 > -100) drawHerd(g, x0, VH - 4, 84, t); }
+  if (cy <= 2) for (const p of bf.scen.pieces) if (p.kind === 'herd') { const x0 = sx(p, off, p.x0); if (x0 < VW + 100 && x0 + 900 > -100) drawHerd(g, x0, VH - 4, 84, t); }
   // telegraph poles flashing by in the foreground, their shadows sweeping across the roofs
   const pOff = off * 1.9, gap = 1150;
   for (let k = Math.floor(pOff / gap) - 1; k <= Math.floor((pOff + VW) / gap) + 1; k++) {
     const x = k * gap - pOff + 300; if (x < -120 || x > VW + 120) continue;
     if (bf.scen.pieces.some((p) => (p.kind === 'bridge' || p.kind === 'tunnel') && x > sx(p, off, p.x0) - 60 && x < sx(p, off, p.x1) + 60)) continue;
     if (bkL !== null && x > bkL - 60) continue;
+    if (cy > 2) continue;
     g.fillStyle = 'rgba(20,6,14,0.16)'; g.beginPath(); g.moveTo(x + 60, GROUND - 230); g.lineTo(x + 110, GROUND - 230); g.lineTo(x + 70, GROUND); g.lineTo(x + 20, GROUND); g.fill();
     g.fillStyle = '#1e0e10'; g.fillRect(x - 9, -10, 18, VH + 20); g.fillRect(x - 46, 34, 92, 10);
     g.fillStyle = '#4a2a1a'; g.fillRect(x - 9, -10, 4, VH + 20);
@@ -330,7 +334,7 @@ export function drawSceneryLight(g: CanvasRenderingContext2D, gm: Game, cam: num
   // everything cools and dims as the sun goes
   if (d > 0.02) {
     const c = lerpCol([255, 255, 255], [150, 120, 190], d);
-    g.globalCompositeOperation = 'multiply'; g.fillStyle = `rgb(${c[0]},${c[1]},${c[2]})`; g.fillRect(0, 0, VW, VH); g.globalCompositeOperation = 'source-over';
+    g.globalCompositeOperation = 'multiply'; g.fillStyle = `rgb(${c[0]},${c[1]},${c[2]})`; g.fillRect(0, -20, VW, VH + 480); g.globalCompositeOperation = 'source-over';
   }
   // lamps on the train glow brighter as it darkens
   const lights: [number, number, number, number][] = []; // x, y, radius, strength

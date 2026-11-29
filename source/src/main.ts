@@ -1,7 +1,7 @@
 // DEAD MAN'S SWING: scenes, drawing and HUD. Game rules live in game.ts.
 import { VW, VH, HEROES } from './defs';
 import { ART, loadAll, AtlasX } from './assets';
-import { Game, Hero, Foe, FOE } from './game';
+import { Game, Hero, Foe, FOE, RIDE_K } from './game';
 import { WEAPONS, BOUNTIES, DIFFS } from './extras';
 import { drawFrame, drawFrameX, silhouette, drawProp, PROP, propH } from './sprites';
 import { cpuPad } from './ai';
@@ -11,7 +11,7 @@ import { GROUND, BOSS_X, WAVES } from './level';
 import * as sfx from './audio';
 import { drawBgTrain, drawStreetLife, drawFolk, drawTrain } from './lifedraw';
 import { drawSceneryBack, drawSceneryFront, drawSceneryLight } from './scenery';
-import { bossLook, drawBossBack, drawBossFront, drawBossBullet, drawChaseGround, drawChaseTrain, drawDim, drawBossOverlay } from './bossdraw';
+import { bossLook, drawBossBack, drawBossFront, drawBossBullet, drawChaseGround, drawChaseTrain, drawDim, drawBossOverlay, drawWreck, drawLoose } from './bossdraw';
 
 const canvas = document.getElementById('game') as HTMLCanvasElement;
 const g = canvas.getContext('2d')!;
@@ -254,6 +254,16 @@ function drawFoe(f: Foe, cam: number) {
   // aim-down poses for outlaws shooting from roofs and balconies
   let atD: AtlasX | undefined = at, sc = f.scale; let flip = f.face > 0;
   if (f.kind === 'boss' && at) { const L = bossLook(game ? game.bf : null, f); atD = L.at || at; fr = L.fr; flip = L.flip; if (L.sc) sc = L.sc; }
+  // getting onto the train: riding up, standing on the saddle, the leap, hauling up over the roof edge (these frames face right)
+  const bo = ART.atlas.boarders; let yOff = 0;
+  if (bo && !f.dead) {
+    const st = f.state;
+    if (st === 'mount' || st === 'mstand' || st === 'leap' || st === 'climbup' || st === 'winout') {
+      atD = bo; sc = st === 'winout' ? f.scale : 1; flip = f.face < 0;
+      fr = st === 'mount' ? Math.floor(t * 8) % 2 : st === 'mstand' ? 2 : st === 'leap' ? 3 : f.kind === 'knife' ? 7 : 6;
+      if (st === 'climbup') yOff = A.cy || 0;
+    }
+  }
   const dn = A.down ?? -1;
   if (dn >= 0 && ART.atlas.foesdown && !f.dead && f.state === 'act' && f.stun <= 0 && f.flash <= 0.07) {
     let d = -1;
@@ -277,8 +287,8 @@ function drawFoe(f: Foe, cam: number) {
   const clip = A.clipY !== undefined && f.state !== 'dying' && f.state !== 'dead' && f.state !== 'yanked';
   if (clip) { g.save(); g.beginPath(); g.rect(x - 120, A.clipTop ?? 0, 240, A.clipY - (A.clipTop ?? 0)); g.clip(); }
   // soft shadow on the ground
-  if (!clip && f.state !== 'dead') { g.fillStyle = 'rgba(40,15,10,0.28)'; g.beginPath(); g.ellipse(x, (f.plat ? f.plat.y : GROUND) + 2, f.kind === 'rider' ? 60 : 24, 5, 0, 0, Math.PI * 2); g.fill(); }
-  const y = f.y + (f.state === 'window' ? f.popY : 0);
+  if (!clip && f.state !== 'dead') { g.fillStyle = 'rgba(40,15,10,0.28)'; g.beginPath(); g.ellipse(x, (f.plat ? f.plat.y : GROUND) + 2, f.kind === 'rider' || f.state === 'mount' || f.state === 'mstand' ? 60 : 24, 5, 0, 0, Math.PI * 2); g.fill(); }
+  const y = f.y + (f.state === 'window' ? f.popY : 0) + yOff;
   if (at) {
     if (f.kind === 'boss' && f.phase && f.state === 'act') { g.globalAlpha = 0.35; drawFrame(g, silhouette(atD!, '#ff3060'), fr, x - f.face * 6, y, flip); g.globalAlpha = 1; }
     if (!f.dead && game) rim(game, atD, fr, x, y, flip, sc);
@@ -313,11 +323,11 @@ function rim(gm: Game, A: any, fr: number, x: number, y: number, flip: boolean, 
   g.globalAlpha = k; drawFrame(g, silhouette(A, '#ff9a3a'), fr, x + 2, y - 1, flip, s); g.globalAlpha = 1;
 }
 // in the wind of the ride and the train, Deuce's red neck-scarf streams out behind him (always to the left: you're going right)
-function scarf(gm: Game, h: Hero, A: any, fr: number, x: number, y: number, flip: boolean, horse = false) {
+function scarf(gm: Game, h: Hero, A: any, fr: number, x: number, y: number, flip: boolean, horse = false, k = 1) {
   const al = ART.atlas.alongside; if (h.id !== 'deuce' || !al || !A || !h.alive || !gm.bf || !(gm.bf.ride || gm.bf.chase)) return;
-  const f = A.frames[fr]; if (!f) return; const top = y - f[5];
-  const nx = horse ? x + (h.face > 0 ? -8 : -18) : x + (flip ? 6 : -6), ny = top + f[3] * (horse ? 0.21 : 0.2);
-  const i = 10 + (Math.floor(t * 14) % 3), sf = al.frames[i], sc = 0.3;
+  const f = A.frames[fr]; if (!f) return; const top = y - f[5] * k;
+  const nx = horse ? x + (h.face > 0 ? -8 : -18) * k : x + (flip ? 6 : -6), ny = top + f[3] * k * (horse ? 0.21 : 0.2);
+  const i = 10 + (Math.floor(t * 14) % 3), sf = al.frames[i], sc = 0.3 * k;
   drawFrame(g, al, i, nx - (sf[2] - 8 - sf[4]) * sc, ny + sf[3] * sc * 0.5, false, sc);
 }
 function drawHero(h: Hero, gm: Game, cam: number) {
@@ -351,13 +361,14 @@ function drawHero(h: Hero, gm: Game, cam: number) {
     // firing never stops the gallop: the horse keeps striding under the shooting rider
     const hf = ART.atlas.horsefire, hb = ART.atlas.horsesback, hbr = ART.atlas.horsebackrun; let A2 = hat;
     let lift = 0;
-    if (h.face > 0 && h.firing > 0 && hf) { A2 = hf; const f0 = h.id === 'deuce' ? 0 : 3; fr = f0 + stride; lift = hf.frames[f0][3] - hf.frames[fr][3]; } // keep the rider level; stretched strides are in the air
+    if (h.face > 0 && h.firing > 0 && hf) { A2 = hf; const f0 = h.id === 'deuce' ? 0 : 3; fr = f0 + stride; lift = (hf.frames[f0][3] - hf.frames[fr][3]) * RIDE_K; } // keep the rider level; stretched strides are in the air
     // twisted round in the saddle, shooting back (the horse still gallops forward)
-    if (h.face < 0) { if (hbr) { A2 = hbr; const f0 = h.id === 'deuce' ? 0 : 3; fr = f0 + stride; lift = hbr.frames[f0][3] - hbr.frames[fr][3]; } else if (hb) { A2 = hb; fr = (h.id === 'deuce' ? 0 : 2) + (h.firing > 0.15 ? 1 : 0); } else fr = base + stride; }
-    scarf(gm, h, A2, fr, x, h.y + bob + 4 - lift, false, true);
-    rim(gm, A2, fr, x, h.y + bob + 4 - lift, false);
-    drawFrame(g, A2, fr, x, h.y + bob + 4 - lift, false, 1, alpha);
-    if (h.flash > 0) { g.globalAlpha = 0.6 * (h.flash / 0.3); drawFrame(g, silhouette(A2, '#ff4a4a'), fr, x, h.y + bob + 4 - lift, false); g.globalAlpha = 1; }
+    if (h.face < 0) { if (hbr) { A2 = hbr; const f0 = h.id === 'deuce' ? 0 : 3; fr = f0 + stride; lift = (hbr.frames[f0][3] - hbr.frames[fr][3]) * RIDE_K; } else if (hb) { A2 = hb; fr = (h.id === 'deuce' ? 0 : 2) + (h.firing > 0.15 ? 1 : 0); } else fr = base + stride; }
+    // drawn at the outlaw riders' size (the painted hero horses are bigger on the sheet)
+    scarf(gm, h, A2, fr, x, h.y + bob + 4 - lift, false, true, RIDE_K);
+    rim(gm, A2, fr, x, h.y + bob + 4 - lift, false, RIDE_K);
+    drawFrame(g, A2, fr, x, h.y + bob + 4 - lift, false, RIDE_K, alpha);
+    if (h.flash > 0) { g.globalAlpha = 0.6 * (h.flash / 0.3); drawFrame(g, silhouette(A2, '#ff4a4a'), fr, x, h.y + bob + 4 - lift, false, RIDE_K); g.globalAlpha = 1; }
   } else if (h.state === 'roll') {
     const rot = h.face * Math.min(1, h.st / 0.4) * Math.PI * 2;
     drawFrameX(g, h.at, h.def.frames.crouch, x, h.y, h.face < 0, 0.9, 0.9, rot, 1, 34);
@@ -479,6 +490,7 @@ function drawParts(gm: Game, cam: number) {
       }
       case 'chip': g.save(); g.translate(x, y); g.rotate(p.rot || 0); g.fillStyle = '#c08048'; g.fillRect(-p.s, -p.s / 2, p.s * 2, p.s); g.restore(); break;
       case 'plank': g.save(); g.translate(x, y); g.rotate(p.rot || 0); g.fillStyle = '#7a4424'; g.fillRect(-p.s, -2.5, p.s * 2, 5); g.fillStyle = '#a8683a'; g.fillRect(-p.s, -2.5, p.s * 2, 2); g.restore(); break;
+      case 'wreck': { const ca = ART.atlas.crash; if (!ca) break; const fr = p.s | 0; g.save(); g.translate(x, y); g.rotate(p.rot || 0); g.globalAlpha = Math.min(1, k * 3); drawFrame(g, ca, fr, 0, ca.frames[fr][3] * 0.2, false, 0.4); g.globalAlpha = 1; g.restore(); break; }
       case 'debris': g.save(); g.translate(x, y); g.rotate(p.rot || 0); g.fillStyle = '#6a3a1a'; g.fillRect(-p.s, -p.s / 2, p.s * 2, p.s); g.restore(); break;
       case 'glass': g.save(); g.translate(x, y); g.rotate(p.rot || 0); g.globalAlpha = Math.min(1, k * 2); g.fillStyle = '#e8f6ff'; g.beginPath(); g.moveTo(-p.s, p.s * 0.6); g.lineTo(0, -p.s); g.lineTo(p.s * 0.7, p.s * 0.5); g.closePath(); g.fill(); g.strokeStyle = '#8ab8d0'; g.lineWidth = 1; g.stroke(); g.globalAlpha = 1; g.restore(); break;
       case 'fire': { const r = p.s * (0.5 + k * 0.6); g.globalAlpha = Math.min(1, k * 1.8); g.fillStyle = k > 0.6 ? '#ffe27a' : k > 0.3 ? '#ff8a2a' : '#c0301a'; g.beginPath(); g.moveTo(x - r, y); g.quadraticCurveTo(x - r * 0.6, y - r * 1.6, x, y - r * 2.4); g.quadraticCurveTo(x + r * 0.6, y - r * 1.6, x + r, y); g.closePath(); g.fill(); g.globalAlpha = 1; break; }
@@ -648,7 +660,12 @@ function drawGame(gm: Game) {
     if (chase.t < 0.5) { const z = 1 + 0.07 * (1 - chase.t / 0.5) ** 2; g.translate(VW / 2, VH * 0.62); g.scale(z, z); g.translate(-VW / 2, -VH * 0.62); }
   }
   if (ride) { const bc = cam + Math.round(ride.scroll); drawSky(bc); drawSceneryBack(g, gm, t); drawRide(gm, cam); }
-  else if (chase) { const bc = cam + Math.round(chase.scroll); drawSky(bc); if (ART.atlas.strips) drawSceneryBack(g, gm, t); else drawFarTown(bc); drawChaseGround(g, gm, cam, t); drawChaseTrain(g, gm, cam, t); }
+  else if (chase) {
+    // B9: the camera drops into Silver Creek canyon after the runaway engine
+    const cy = Math.round(gm.bf?.run?.camY || 0); if (cy) g.translate(0, -cy);
+    const bc = cam + Math.round(chase.scroll); drawSky(bc); if (ART.atlas.strips) drawSceneryBack(g, gm, t); else drawFarTown(bc); drawChaseGround(g, gm, cam, t);
+    drawWreck(g, gm, cam, t, false); drawChaseTrain(g, gm, cam, t); drawWreck(g, gm, cam, t, true); drawLoose(g, gm, cam, t);
+  }
   else {
     drawSky(cam); drawBgTrain(g, gm, cam); drawFarTown(cam); drawStreet(gm, cam); drawBuildings(gm, cam); drawBossBack(g, gm, cam, t); drawStreetLife(g, gm, cam, t);
     drawTrain(g, gm, cam, t); drawFolk(g, gm, cam);
@@ -667,7 +684,7 @@ function drawGame(gm: Game) {
   if (ride || chase) drawSceneryLight(g, gm, cam, t);
   for (const m of gm.msgs) { g.globalAlpha = Math.min(1, m.t * 3); text(m.text, m.x - cam, m.y, 10, m.col); g.globalAlpha = 1; }
   g.restore();
-  if (gm.slowmo > 0) { g.fillStyle = 'rgba(120,0,20,0.12)'; g.fillRect(0, 0, VW, VH); }
+  if (gm.slowmo > 0 && !gm.bf?.run) { g.fillStyle = 'rgba(120,0,20,0.12)'; g.fillRect(0, 0, VW, VH); }
   drawHUD(gm);
   if (scene !== 'clear') drawBossOverlay(g, gm, t, text);
   if (gm.banner) {

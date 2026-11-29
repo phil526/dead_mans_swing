@@ -15,6 +15,7 @@ export interface Cover { x: number; w: number; h: number; hp: number; max: numbe
 export interface Bld { key: string; x: number; y: number; w: number; h: number; s: number; frame: number; doors: number[]; windows: Hook[]; roofY: number; hidden?: boolean }
 
 const G = 1900;
+export const RIDE_K = 0.82; // the hunters' horses are drawn at this scale so they match the outlaw riders
 const rnd = (a: number, b: number) => a + Math.random() * (b - a);
 const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
 
@@ -400,7 +401,11 @@ export class Game {
     for (const pl of this.plats) if (h.vy >= 0 && h.x >= pl.x0 && h.x <= pl.x1 && Math.abs(h.y - pl.y) < 10) { h.y = pl.y; h.vy = 0; h.onGround = true; h.plat = pl; }
   }
   muzzle(h: Hero, ax: number, ay: number) {
-    if (this.bf?.ride) return h.face < 0 ? (ay < 0 ? { x: h.x - (ax ? 92 : 30), y: h.y - 168 } : ART.atlas.horsebackrun ? (h.id === 'mars' ? { x: h.x - 110, y: h.y - 146 } : { x: h.x - 94, y: h.y - 146 }) : h.id === 'mars' ? { x: h.x - 128, y: h.y - 127 } : { x: h.x - 100, y: h.y - 101 }) : ay < 0 ? { x: h.x + (!ax ? 40 : 72), y: h.y - 172 } : ART.atlas.horsefire ? (h.id === 'mars' ? { x: h.x + 70, y: h.y - 110 } : { x: h.x + 80, y: h.y - 104 }) : { x: h.x + 72, y: h.y - 154 };
+    if (this.bf?.ride) {
+      // offsets measured on the painted horse frames (gun tip / rifle muzzle), scaled to the size the riders are drawn
+      const o = h.face < 0 ? (ay < 0 ? { x: -(ax ? 92 : 30), y: -168 } : ART.atlas.horsebackrun ? (h.id === 'mars' ? { x: -110, y: -151 } : { x: -93, y: -149 }) : h.id === 'mars' ? { x: -128, y: -127 } : { x: -100, y: -101 }) : ay < 0 ? { x: !ax ? 40 : 72, y: -172 } : ART.atlas.horsefire ? (h.id === 'mars' ? { x: 56, y: -151 } : { x: 62, y: -154 }) : { x: 72, y: -154 };
+      return { x: h.x + o.x * RIDE_K, y: h.y + 4 + o.y * RIDE_K };
+    }
     const F = h.def.frames; let fr = h.frame;
     if (ay < 0) fr = ax ? F.aimD : F.aimU; else if (ay > 0) fr = (h.frame === F.aimSD || h.frame === F.aimDD || h.frame === F.kneel20 || h.frame === F.kneel45 || h.frame === F.kneel70 || (F.walkDD || []).includes(h.frame)) ? h.frame : Math.abs(ax) > 0.5 && F.aimDD !== undefined ? F.aimDD : F.aimDown;
     else if (h.onGround && h.pad.y > 0.5) fr = F.crouch;
@@ -551,6 +556,7 @@ export class Game {
       if (f.y >= GROUND && f.vy > 0) { f.y = GROUND; this.hitFoe(f, 3, (f as any).yanker, 0); this.dust(f.x, f.y); this.shake = 6; if (!f.dead) { f.state = 'act'; f.stun = 1.3; } }
       return;
     }
+    if (this.bf && this.bf.chase && this.bf.entrance(f, dt)) return;
     if (f.stun > 0) { f.vx = 0; return; }
     if (f.state === 'door') { f.fade = Math.min(1, f.fade + dt * 2.5); if (f.st > 0.5) { f.state = 'act'; f.st = 0; } return; }
     if (f.state === 'window') { f.popY = Math.max(0, f.popY - dt * 160); if (f.popY <= 0) { f.state = 'act'; f.st = 0; } return; }
@@ -672,6 +678,7 @@ export class Game {
     this.freeze = Math.max(this.freeze, f.hp <= 0 ? (f.kind === 'boss' ? 0.25 : 0.075) : dmg >= 3 ? 0.05 : 0.025);
     if (f.kind === 'boss') {
       if (by && this.bf) this.bf.dmg(by, dmg);
+      if (this.bf && f.hp > 0) this.bf.hurt(f, dmg);
       if (f.hp <= 0) { f.state = 'dying'; f.st = 0; f.vy = -300; f.vx = kb * 0.3; f.onGround = false; this.slowmo = 1.4; this.shake = 16; this.award(f, by); sfx.bossDie(); if (this.bf) this.bf.onDeath(by); } else sfx.hit('boss');
       return;
     }
