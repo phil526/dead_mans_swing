@@ -661,8 +661,14 @@ export class Game {
     const sx = f.x + f.face * 20, sy = f.y - 100 + f.popY; const T = 1.0;
     const tx = h.x + rnd(-40, 40) + h.vx * 0.5; const ty = h.plat ? h.plat.y : GROUND;
     const vx = (tx - sx) / T, vy = (ty - sy - 0.5 * G * 0.55 * T * T) / T;
-    this.bullets.push({ x: sx, y: sy, vx, vy, life: 4, dmg: 2, pierce: false, foe: true, kind: 'dyn', hit: new Set(), r: 10, t: 0, grav: G * 0.55, fuse: 1.7 });
-    sfx.fuse();
+    const b: Bullet = { x: sx, y: sy, vx, vy, life: 4, dmg: 2, pierce: false, foe: true, kind: 'dyn', hit: new Set(), r: 10, t: 0, grav: G * 0.55, fuse: 1.7 };
+    // a boss's dynamite shows where it will land, then how far the blast reaches
+    if (BOSS2_KINDS.has(f.kind)) { (b as any).mx = tx; (b as any).my = ty; }
+    this.bullets.push(b); sfx.fuse();
+  }
+  // a lit powder keg rolled along the ground (the Ashford Sisters): jump it, or shoot it and it blows up on them
+  rollKeg(x: number, vx: number) {
+    this.bullets.push({ x, y: GROUND - 22, vx, vy: 0, life: 4, dmg: 2, pierce: false, foe: true, kind: 'rkeg', hit: new Set(), r: 22, t: 0 }); sfx.fuse();
   }
   updBoss(f: Foe, dt: number) { if (this.bf) this.bf.updBoss(f, dt); }
   startBoss() {
@@ -755,6 +761,14 @@ export class Game {
       const ox = b.x, oy = b.y;
       b.x += b.vx * dt; b.y += b.vy * dt;
       if (b.kind === 'joker') { const J = b as any; const k = Math.min(1, b.t / J.T); b.x = J.ox + J.dir * J.D * Math.sin(Math.PI * k); b.y = J.oy + J.dy * Math.sin(Math.PI * k) - 50 * Math.sin(2 * Math.PI * k); if (k >= 1) b.life = 0; }
+      if (b.kind === 'rkeg') {
+        b.y = GROUND - 22; if (Math.random() < 0.5) this.parts.push({ x: b.x, y: b.y - 22, vx: rnd(-30, 30), vy: rnd(-70, -30), life: 0.3, max: 0.3, kind: 'spark', s: 2 });
+        if (Math.random() < 0.3) this.dust(b.x, GROUND);
+        const hit = this.heroes.find((h) => h.alive && !h.iframe && !h.out && Math.abs(h.x - b.x) < 30 && h.y > GROUND - 46);
+        const edge = this.b2 && (b.x < this.b2.x0 - 20 || b.x > this.b2.x1 + 20);
+        if (hit || edge || b.life < 0.05) { b.life = 0; this.boom(b.x, b.y, 1.1, true); }
+        continue;
+      }
       if (b.kind === 'dyn' || b.kind === 'ace' || b.kind === 'hdyn') {
         b.fuse! -= dt;
         if (b.kind === 'hdyn' && b.fuse! > 0 && this.foes.some((f) => !f.dead && f.fade > 0.5 && f.state !== 'intro' && !(this.bf && this.bf.invulnerable(f)) && (() => { const q = f.box(); return b.x > q.x0 - 8 && b.x < q.x1 + 8 && b.y > q.y0 && b.y < q.y1 + 8; })())) b.fuse = 0;
@@ -775,6 +789,7 @@ export class Game {
         }
       } else {
         // shoot dynamite out of the air
+        for (const d of this.bullets) if (d.kind === 'rkeg' && d.life > 0 && Math.abs(d.x - b.x) < 26 && Math.abs(d.y - b.y) < 28) { d.life = 0; this.boom(d.x, d.y, 1.1, true, b.owner); if (!b.pierce) b.life = 0; this.msg('KEG SHOT!', d.x, d.y - 50, '#7affb0', 0.9); if (b.owner) b.owner.score += 100; }
         for (const d of this.bullets) if ((d.kind === 'dyn' || d.kind === 'ace') && d.life > 0 && Math.hypot(d.x - b.x, d.y - b.y) < 22) { d.life = 0; this.boom(d.x, d.y, 1.2, true); if (!b.pierce) b.life = 0; this.msg('NICE SHOT!', d.x, d.y - 50, '#7affb0', 0.9); if (b.owner) b.owner.score += 50; }
         // knock enemy cards / knives out of the air
         for (const d of this.bullets) if (d.foe && (d.kind === 'card' || d.kind === 'knife' || d.kind === 'rope') && d.life > 0 && Math.hypot(d.x - b.x, d.y - b.y) < (d.kind === 'rope' ? 24 : 16)) { d.life = 0; this.spark(d.x, d.y); if (d.kind === 'rope') this.msg('CUT!', d.x, d.y - 30, '#7affb0', 0.7); }

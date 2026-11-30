@@ -340,6 +340,39 @@ function boss2Glow(gm: Game, f: Foe, at: AtlasX, fr: number, x: number, y: numbe
   }
   if (B.move && B.tell > 0) { g.fillStyle = '#ffd36b'; star(x, y - f.d.h - 22, 6 + Math.sin(t * 40) * 2, t * 10); g.fill(); g.strokeStyle = '#a0600a'; g.lineWidth = 1; g.stroke(); }
 }
+// Garnet's charge: the path she's about to take shows on the ground while she scrapes her boot
+function drawChargeLane(gm: Game, cam: number) {
+  for (const f of gm.b2!.foes) {
+    const B = (f as any).b; if (f.dead || !B || B.move !== 'charge' || B.tell <= 0) continue;
+    const x = f.x - cam, len = Math.min(460, f.face > 0 ? gm.b2!.x1 - f.x : f.x - gm.b2!.x0); const pulse = 0.5 + 0.5 * Math.sin(t * 30);
+    g.fillStyle = `rgba(255,70,30,${0.28 + 0.2 * pulse})`; g.fillRect(f.face > 0 ? x : x - len, GROUND - 4, len, 12);
+    g.fillStyle = `rgba(255,210,110,${0.5 + 0.4 * pulse})`;
+    for (let d = 40; d < len; d += 46) { const cx = x + f.face * d; g.beginPath(); g.moveTo(cx - f.face * 10, GROUND - 4); g.lineTo(cx + f.face * 8, GROUND + 2); g.lineTo(cx - f.face * 10, GROUND + 8); g.closePath(); g.fill(); }
+  }
+}
+// Ruby's last stand: burning beams off the headframe. A shadow and a glowing ring first, then the beam drops, lands and burns
+function drawBeams(gm: Game, cam: number) {
+  for (const P of gm.b2!.beams) {
+    if (P.t < 0) continue; const x = P.x - cam; const pulse = 0.5 + 0.5 * Math.sin(t * 26);
+    if (P.t < P.warn) {
+      const k = P.t / P.warn;
+      g.fillStyle = `rgba(20,8,8,${0.25 + 0.4 * k})`; g.beginPath(); g.ellipse(x, GROUND + 2, 26 + 40 * k, 5 + 3 * k, 0, 0, Math.PI * 2); g.fill();
+      g.strokeStyle = `rgba(255,${120 + 90 * pulse},50,${0.5 + 0.4 * k})`; g.lineWidth = 2; g.beginPath(); g.ellipse(x, GROUND + 2, 70, 9, 0, 0, Math.PI * 2); g.stroke();
+      continue;
+    }
+    const fall = Math.min(1, (P.t - P.warn) / 0.22); const y = -60 + (GROUND - 12 + 60) * fall * fall;
+    const rot = fall < 1 ? P.rot + (1 - fall) * 0.8 : P.rot * 0.25;
+    const burnK = fall < 1 ? 1 : Math.max(0, 1 - (P.t - P.warn - 0.22) / P.burn);
+    g.save(); g.translate(x, y); g.rotate(rot);
+    g.fillStyle = '#1e0e08'; g.fillRect(-68, -13, 136, 26);
+    g.fillStyle = '#7a4a2a'; g.fillRect(-65, -10, 130, 20); g.fillStyle = '#a0683a'; g.fillRect(-65, -10, 130, 5);
+    g.fillStyle = '#2a140c'; for (const bx of [-40, -6, 28]) g.fillRect(bx, -10, 3, 20);
+    // charred, glowing ends and flames along the top
+    g.fillStyle = `rgba(255,${110 + 80 * pulse},30,${0.85 * burnK})`; g.fillRect(-65, -10, 10, 20); g.fillRect(55, -10, 10, 20);
+    for (let i = -3; i <= 3; i++) { const fx = i * 18, fh = (14 + 10 * Math.sin(t * 30 + i * 2.1 + P.x)) * burnK; g.fillStyle = `rgba(255,${150 + 60 * Math.sin(t * 20 + i)},40,0.9)`; g.beginPath(); g.moveTo(fx - 9, -9); g.quadraticCurveTo(fx - 4, -9 - fh * 0.6, fx, -9 - fh); g.quadraticCurveTo(fx + 4, -9 - fh * 0.6, fx + 9, -9); g.fill(); }
+    g.restore();
+  }
+}
 // Ezekiel's sermon: the ground glows and cracks where a column of fire is about to burst up
 function drawPillars(gm: Game, cam: number) {
   for (const P of gm.b2!.pillars) {
@@ -483,8 +516,22 @@ function drawBullets(gm: Game, cam: number) {
     } else if (b.kind === 'card') {
       if (drawProp(g, ART.atlas.props, PROP.cardBack, x, y, 0.3, b.t * 14)) continue;
       g.save(); g.translate(x, y); g.rotate(b.t * 14); g.fillStyle = '#fbf4e6'; g.fillRect(-6, -8, 12, 16); g.strokeStyle = '#1a0d14'; g.lineWidth = 1.5; g.strokeRect(-6, -8, 12, 16); g.fillStyle = '#c0182a'; g.beginPath(); g.arc(0, 0, 3, 0, Math.PI * 2); g.fill(); g.restore();
+    } else if (b.kind === 'rkeg') {
+      // a lit keg rolling at you: a warning strip on the ground ahead of it
+      const dir = Math.sign(b.vx) || 1; const gy = GROUND + 2;
+      const gr = g.createLinearGradient(x, 0, x + dir * 220, 0); gr.addColorStop(0, 'rgba(255,90,40,0.45)'); gr.addColorStop(1, 'rgba(255,90,40,0)');
+      g.fillStyle = gr; g.beginPath(); g.ellipse(x + dir * 110, gy, 110, 6, 0, 0, Math.PI * 2); g.fill();
+      if (!drawProp(g, ART.atlas.props, PROP.keg, x, y, 0.75, b.t * 9 * dir)) { g.save(); g.translate(x, y); g.rotate(b.t * 9 * dir); g.fillStyle = '#b8282a'; g.beginPath(); g.ellipse(0, 0, 20, 20, 0, 0, Math.PI * 2); g.fill(); g.fillStyle = '#3a2016'; g.fillRect(-20, -4, 40, 8); g.restore(); }
+      g.fillStyle = Math.floor(t * 20) % 2 ? '#fff' : '#ffd36b'; star(x - dir * 6, y - 22, 5, t * 20); g.fill();
     } else if (b.kind === 'dyn') {
       const blink = (b.fuse || 0) < 0.6 && Math.floor(t * 20) % 2;
+      const M = b as any;
+      if (M.mx !== undefined) {
+        // where a boss's stick will land, then the reach of its blast as the fuse burns down
+        const pulse = 0.5 + 0.5 * Math.sin(t * 24);
+        if (!b.bounced) { const mx = M.mx - cam; g.strokeStyle = `rgba(255,${150 + 80 * pulse},60,0.85)`; g.lineWidth = 2; g.beginPath(); g.ellipse(mx, M.my + 2, 26 + 6 * pulse, 6, 0, 0, Math.PI * 2); g.stroke(); g.fillStyle = 'rgba(255,90,40,0.22)'; g.fill(); }
+        else { const k = 1 - Math.max(0, b.fuse || 0) / 1.7; g.fillStyle = `rgba(255,70,30,${0.12 + 0.3 * k * (0.6 + 0.4 * pulse)})`; g.beginPath(); g.ellipse(x, b.y + 10, 96, 12, 0, 0, Math.PI * 2); g.fill(); g.strokeStyle = `rgba(255,200,90,${0.35 + 0.5 * k})`; g.lineWidth = 2; g.stroke(); }
+      }
       if (drawProp(g, ART.atlas.props, PROP.dyn, x, y, 0.36, (b.bounced ? 0 : b.t * 9) + Math.PI / 2)) { if (blink) { g.fillStyle = 'rgba(255,60,40,0.5)'; g.beginPath(); g.arc(x, y, 15, 0, Math.PI * 2); g.fill(); } continue; }
       g.save(); g.translate(x, y); g.rotate(b.bounced ? 0 : b.t * 9);
       g.fillStyle = '#b8282a'; g.fillRect(-12, -4, 24, 8); g.fillStyle = '#2a1a14'; g.fillRect(-4, -4, 3, 8); g.fillRect(3, -4, 3, 8); g.restore();
@@ -711,7 +758,7 @@ function drawGame(gm: Game) {
   }
   drawDim(g, gm);
   if (!chase) drawKegs(gm, cam);
-  if (gm.b2) drawPillars(gm, cam);
+  if (gm.b2) { drawPillars(gm, cam); drawChargeLane(gm, cam); drawBeams(gm, cam); }
   drawPickups(gm, cam);
   for (const f of gm.foes) if (f.dead) drawFoe(f, cam);
   for (const f of gm.foes) if (!f.dead) drawFoe(f, cam);
