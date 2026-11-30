@@ -33,22 +33,22 @@ interface Pillar { x: number; t: number; warn: number; burn: number; hit: Set<He
 // Ruby's last stand: burning beams off the headframe. A shadow and falling cinders first, then the beam drops and burns.
 export interface Beam { x: number; t: number; warn: number; burn: number; hit: Set<Hero>; rot: number }
 
-type Move = 'beams' | 'spin' | 'toss' | 'bundle' | 'shoot' | 'charge' | 'fan' | 'dash' | 'parry' | 'vanish' | 'rain' | 'blast' | 'sermon' | 'flock' | 'leap' | 'gatling' | 'punch' | 'grenade' | 'troops';
-interface BA { tell: number; move: Move | null; post: number; to: Plat | null; air: boolean; hops: number; burst: number; dashHit: Set<Hero>; vanish: number; parried: number; pose: string; }
+type Move = 'deadeye' | 'bigbomb' | 'beams' | 'spin' | 'toss' | 'bundle' | 'shoot' | 'charge' | 'fan' | 'dash' | 'parry' | 'vanish' | 'rain' | 'blast' | 'sermon' | 'flock' | 'leap' | 'gatling' | 'punch' | 'grenade' | 'troops';
+interface BA { dodge: number; tell: number; move: Move | null; post: number; to: Plat | null; air: boolean; hops: number; burst: number; dashHit: Set<Hero>; vanish: number; parried: number; pose: string; }
 
 export class Boss2 {
-  g: Game; kind: string; foes: Foe[] = []; main: Foe; t = 0; intro = 2.6; rage = false; swapT = 10; deadT = 0;
+  g: Game; kind: string; foes: Foe[] = []; main: Foe; t = 0; intro = 2.6; rage = false; swapT = 9; deadT = 0;
   x0: number; x1: number; high: Plat[] = [];
   pillars: Pillar[] = []; vent = 0; gatCount = 0; phase = 1; minions: Foe[] = [];
   // the sisters' teamwork: a combo every so often (both act together), and the headframe on fire in Ruby's last stand
-  comboT = 8; combo = 0; comboN = 0; beams: Beam[] = []; blaze = false;
+  comboT = 6; combo = 0; dodges = 0; comboN = 0; beams: Beam[] = []; blaze = false;
   constructor(g: Game, kind: string) {
     this.g = g; this.kind = kind;
     this.x0 = BOSS_X + 40; this.x1 = BOSS_X + VW - 40;
     this.high = g.plats.filter((p) => p.x0 > BOSS_X && p.x1 < BOSS_X + VW && p.y < GROUND - 120 && p.y > GROUND - 230 && p.x1 - p.x0 > 120);
     const mk = (k: string, x: number, plat: Plat | null) => {
       const f = new Foe(k, x, plat ? plat.y : GROUND); f.plat = plat; f.state = 'intro'; f.fade = 0; f.face = -1; f.onGround = true;
-      (f as any).b = { tell: 0, move: null, post: 0, to: null, air: false, hops: 0, burst: 0, dashHit: new Set(), vanish: 0, parried: 0, pose: 'idle' } as BA;
+      (f as any).b = { dodge: 0, tell: 0, move: null, post: 0, to: null, air: false, hops: 0, burst: 0, dashHit: new Set(), vanish: 0, parried: 0, pose: 'idle' } as BA;
       f.cd = rnd(1.2, 1.8); this.foes.push(f); g.foes.push(f); return f;
     };
     if (kind === 'sisters') {
@@ -69,7 +69,7 @@ export class Boss2 {
   B(f: Foe): BA { return (f as any).b; }
   // Thorne's arm venting steam: every hit counts double
   dmgMul(f: Foe) { return f.kind === 'thorne' && this.vent > 0 ? 2 : 1; }
-  invulnerable(f: Foe) { return f.state === 'intro' || this.B(f).vanish > 0; }
+  invulnerable(f: Foe) { return f.state === 'intro' || this.B(f).vanish > 0 || this.B(f).dodge > 0; }
   update(dt: number) {
     this.t += dt;
     if (this.intro > 0) {
@@ -77,7 +77,7 @@ export class Boss2 {
       if (this.intro <= 0) for (const f of this.foes) { f.state = 'act'; f.st = 0; }
     }
     if (this.foes.every((f) => f.state === 'dead')) this.deadT += dt;
-    this.updPillars(dt); this.updBeams(dt);
+    this.updPillars(dt); this.updBeams(dt); this.combo = Math.max(0, this.combo - dt);
     if (this.vent > 0) {
       this.vent -= dt; const f = this.main;
       if (Math.random() < 0.6) this.g.parts.push({ x: f.x - f.face * 30 + rnd(-10, 10), y: f.y - 70, vx: rnd(-40, 40) - f.face * 60, vy: rnd(-160, -60), life: 0.8, max: 0.8, kind: 'puff', s: rnd(8, 14), col: '#ece4ec' });
@@ -98,7 +98,7 @@ export class Boss2 {
       this.swapT -= dt;
       const live = this.foes.filter((f) => !f.dead && f.state === 'act');
       if (this.swapT <= 0 && live.length === 2 && live.every((f) => !this.B(f).move && f.onGround && f.stun <= 0)) {
-        this.swapT = rnd(9, 12);
+        this.swapT = rnd(8, 10);
         const up = live.find((f) => f.plat), dn = live.find((f) => !f.plat);
         if (up && dn && this.high.length) {
           this.g.msg(up.kind === 'ruby' ? 'YOUR TURN, SIS! COVER ME!' : 'TAG, RUBY! COVER ME!', up.x, up.y - 150, '#ffb070', 1.3);
@@ -106,11 +106,10 @@ export class Boss2 {
         }
       }
       // now and then they work a combo together
-      this.combo = Math.max(0, this.combo - dt);
       if (live.length === 2 && this.combo <= 0) {
         this.comboT -= dt;
         if (this.comboT <= 0 && live.every((f) => !this.B(f).move && f.onGround && f.stun <= 0 && this.B(f).post <= 0)) {
-          this.comboT = rnd(13, 17); this.swapT = Math.max(this.swapT, 5); this.startCombo(live);
+          this.comboT = rnd(10, 13); this.swapT = Math.max(this.swapT, 5); this.startCombo(live);
         }
       }
     }
@@ -178,6 +177,30 @@ export class Boss2 {
     }
     this.beams = this.beams.filter((P) => P.t < P.warn + 0.22 + P.burn);
   }
+  dodge(f: Foe) {
+    const g = this.g, A = f as any, B = this.B(f); const h = g.nearestHero(f.x, f.y);
+    this.dodges++; A.heat = 0; A.dcd = this.rage ? rnd(0.9, 1.3) : rnd(1.3, 1.9); B.move = null; B.tell = 0; B.dodge = 0.5; A.dodged = true;
+    if (Math.random() < 0.45) g.msg(['MISSED ME!', 'TOO SLOW!', 'HA!', 'NOT TODAY!'][Math.floor(Math.random() * 4)], f.x, f.y - 150, '#ffb070', 0.8);
+    g.dust(f.x, f.y); sfx.swoosh();
+    const other = this.foes.find((o) => o !== f && !o.dead && o.state === 'act');
+    if (f.plat) {
+      // up top: swap with her sister if she can, else flip along the beam or drop down
+      if (other && !this.rage && !other.plat && !this.B(other).move && other.onGround && other.stun <= 0 && this.high.length) { this.swapT = rnd(8, 10); this.swap(f, other); B.dodge = 0.6; return; }
+      const P = f.plat; const to = f.x - P.x0 > P.x1 - f.x ? P.x0 + 30 : P.x1 - 30;
+      if (Math.abs(to - f.x) > 80 && Math.random() < 0.65) { this.hopTo(f, to, P); }
+      else this.hopTo(f, clamp((h ? h.x : f.x) + rnd(-300, 300), this.x0 + 60, this.x1 - 60), null);
+      A.spin = 0.4; return;
+    }
+    // on the ground: a quick flip out of the line of fire, away from you if you're close, else to the open side
+    let dir = h ? (Math.abs(h.x - f.x) < 280 ? Math.sign(f.x - h.x) : (Math.random() < 0.5 ? 1 : -1)) : 1; if (!dir) dir = 1;
+    if (f.x + dir * 230 > this.x1 - 20 || f.x + dir * 230 < this.x0 + 20) dir = -dir;
+    // now and then (and in her fury) she flips right over you instead
+    if (h && Math.abs(h.x - f.x) < 260 && (this.rage || Math.random() < 0.3)) { const over = clamp(h.x + Math.sign(h.x - f.x) * 160, this.x0 + 40, this.x1 - 40); this.hopTo(f, over, null); }
+    else { f.vx = dir * 560; f.vy = -520; f.onGround = false; f.plat = null; B.to = null; B.air = true; }
+    A.spin = 0.45;
+  }
+  // Garnet's Deadeye: where her shot will go (from the muzzle, at an angle)
+  muzzle(f: Foe) { return { x: f.x + f.face * 66, y: f.y - 86 }; }
   hopTo(f: Foe, x: number, P: Plat | null) {
     const B = this.B(f); const ty = P ? P.y : GROUND; const T = 0.75 + Math.abs(ty - f.y) / 900;
     f.vx = (x - f.x) / T; f.vy = (ty - f.y - 0.5 * G * T * T) / T; f.onGround = false; f.plat = null; B.to = P; B.air = true; B.move = null; B.tell = 0;
@@ -185,9 +208,17 @@ export class Boss2 {
   }
   // bosses shrug off single shots; enough damage in a row knocks them back a step (a flinch), which also spoils a wind-up
   hurt(f: Foe, d: number) {
-    const A = f as any, B = this.B(f); if (B.move === 'charge' || B.move === 'dash' || !f.onGround) return;
+    const A = f as any, B = this.B(f);
+    // the sisters won't stand and take it: a little fire and they dodge (a flip out of the line of fire, or a swap).
+    // A big telegraphed attack is the exception: once she's committed, she stands her ground (that's your window)
+    if ((f.kind === 'ruby' || f.kind === 'garnet') && B.move !== 'deadeye' && B.move !== 'bigbomb') {
+      A.heat = (A.heat || 0) + d; A.heatT = 1.4;
+      if (A.heat >= (this.rage ? 5 : 7) && !(A.dcd > 0) && f.onGround && B.move !== 'charge' && f.stun <= 0) { this.dodge(f); return; }
+    }
+    if (B.move === 'deadeye' || B.move === 'bigbomb') return;
+    if (B.move === 'charge' || B.move === 'dash' || !f.onGround) return;
     A.poise = (A.poise || 0) + d;
-    if (A.poise >= (this.rage ? 16 : 11)) { A.poise = 0; f.stun = 0.35; if (B.tell > 0) { B.move = null; B.tell = 0; f.cd = Math.min(f.cd, 0.6); } }
+    if (A.poise >= (this.rage ? 18 : 14)) { A.poise = 0; f.stun = 0.35; if (B.tell > 0) { B.move = null; B.tell = 0; f.cd = Math.min(f.cd, 0.6); } }
   }
   // Calavera's parry: while her stance is up, shots are knocked back at whoever fired them
   parry(f: Foe, by?: Hero): boolean {
@@ -201,6 +232,7 @@ export class Boss2 {
     const g = this.g; void by;
     if (this.kind === 'sisters') {
       const other = this.foes.find((o) => o !== f && !o.dead);
+      this.combo = 0;
       if (other) {
         this.rage = true; other.hp = Math.min(FOE[other.kind].hp, other.hp + 12);
         g.msg(f.kind === 'ruby' ? 'RUBY!! YOU\'LL PAY FOR THAT!' : 'GARNET!! NOW I\'M MAD!', other.x, other.y - 160, '#ff5a3a', 2.2);
@@ -244,15 +276,16 @@ export class Boss2 {
     }
     if (f.state === 'dead' || f.state === 'intro') return;
     const h = g.nearestHero(f.x, f.y); if (!h) return;
-    const k = this.rage ? 0.6 : f.kind === 'calavera' && f.hp < FOE.calavera.hp * 0.5 ? 0.72 : f.kind === 'ezekiel' || f.kind === 'thorne' ? [1, 1, 0.8, 0.62][this.phase] : 1; // cooldown scale
-    B.post = Math.max(0, B.post - dt); B.vanish = Math.max(0, B.vanish - dt);
+    const k = this.rage ? 0.55 : f.kind === 'ruby' || f.kind === 'garnet' ? 0.82 : f.kind === 'calavera' && f.hp < FOE.calavera.hp * 0.5 ? 0.72 : f.kind === 'ezekiel' || f.kind === 'thorne' ? [1, 1, 0.8, 0.62][this.phase] : 1; // cooldown scale
+    B.post = Math.max(0, B.post - dt); B.vanish = Math.max(0, B.vanish - dt); B.dodge = Math.max(0, B.dodge - dt);
+    { const A = f as any; if (A.dcd > 0) A.dcd -= dt; if (A.heatT > 0) { A.heatT -= dt; if (A.heatT <= 0) A.heat = 0; } }
     { const A = f as any; for (const key of ['preach', 'reload', 'slash']) if (A[key] > 0) A[key] -= dt; }
     // airborne (hops and jumps)
     if (!f.onGround) {
       { const A = f as any; if (A.spin > 0) { A.spin -= dt; f.face = Math.floor(A.spin * 16) % 2 ? 1 : -1; } }
       f.vy += G * dt; f.x += f.vx * dt; f.y += f.vy * dt;
       const ty = B.to ? B.to.y : GROUND;
-      if (f.vy > 0 && f.y >= ty) { f.y = ty; f.vy = 0; f.vx = 0; f.onGround = true; f.plat = B.to; B.air = false; g.dust(f.x, f.y); sfx.land(); f.cd = Math.min(f.cd, 0.8 * k); if ((f as any).slam) { (f as any).slam = false; this.slam(f); B.post = 0.5; } }
+      if (f.vy > 0 && f.y >= ty) { f.y = ty; f.vy = 0; f.vx = 0; f.onGround = true; f.plat = B.to; B.air = false; g.dust(f.x, f.y); sfx.land(); f.cd = Math.min(f.cd, (f as any).dodged ? 0.3 : 0.8 * k); (f as any).dodged = false; if ((f as any).slam) { (f as any).slam = false; this.slam(f); B.post = 0.5; } }
       f.x = clamp(f.x, this.x0, this.x1); return;
     }
     if (f.stun > 0) { f.vx = 0; return; }
@@ -264,6 +297,11 @@ export class Boss2 {
       if (B.tell > 0) {
         B.tell -= dt; f.vx = 0;
         // Garnet scrapes her boot before a charge: dust kicked back behind her
+        const A = f as any;
+        // Deadeye: the sight tracks you, then locks for a beat before the shot
+        if (B.move === 'deadeye') { if (B.tell > 0.38) { const m = this.muzzle(f); A.aimA = Math.atan2(h.y - 62 - m.y, h.x - m.x); } else if (!A.locked) { A.locked = true; sfx.tell(); } }
+        // the big bundle: fuse sparks over her head
+        if (B.move === 'bigbomb' && Math.random() < 0.8) g.parts.push({ x: f.x + f.face * 10 + rnd(-6, 6), y: f.y - 150 + f.popY, vx: rnd(-60, 60), vy: rnd(-120, -40), life: 0.35, max: 0.35, kind: 'spark', s: 2 });
         if (B.move === 'charge' && Math.random() < 0.6) g.parts.push({ x: f.x - f.face * rnd(10, 30), y: GROUND - 4, vx: -f.face * rnd(80, 200), vy: rnd(-120, -40), life: 0.5, max: 0.5, kind: 'puff', s: rnd(6, 10), col: '#c99a62' });
         if (B.tell <= 0) this.act(f, h, B); return;
       }
@@ -312,11 +350,16 @@ export class Boss2 {
       if (this.rage && f.kind === 'ruby' && !up && this.high.length && Math.random() < 0.6) { const P = this.high[0]; this.hopTo(f, (P.x0 + P.x1) / 2, P); f.cd = 0.5; return; }
       m = up ? (this.rage && r < 0.5 ? 'bundle' : 'toss') : r < 0.45 ? 'shoot' : r < 0.75 ? 'toss' : this.rage ? 'bundle' : 'charge';
       if (m === 'charge' && Math.abs(h.x - f.x) < 140) m = 'shoot';
+      // the big telegraphed attacks: Garnet's Deadeye (a sight line tracks you, locks, then one heavy shot down it) and
+      // Ruby's giant bundle (the blast zone shows on the ground before she even throws)
+      if (this.combo <= 0 && Math.random() < (this.rage ? 0.3 : 0.25)) m = f.kind === 'garnet' && !up ? 'deadeye' : f.kind === 'ruby' ? 'bigbomb' : m;
       // the last stand: Ruby sets the headframe alight and brings it down on you; Garnet spins and fires all round
       if (this.rage && Math.random() < 0.38) m = f.kind === 'ruby' ? 'beams' : up ? m : 'spin';
-      B.tell = m === 'charge' ? 0.75 : m === 'bundle' ? 0.55 : m === 'beams' ? 0.7 : m === 'spin' ? 0.55 : 0.42;
+      B.tell = m === 'deadeye' ? 1.15 : m === 'bigbomb' ? 1.3 : m === 'charge' ? 0.75 : m === 'bundle' ? 0.55 : m === 'beams' ? 0.7 : m === 'spin' ? 0.55 : 0.42;
       if (m === 'beams') g.msg(this.blaze ? 'IT ALL COMES DOWN!' : 'IF I GO, IT ALL BURNS!', f.x, f.y - 160, '#ff5a3a', 1.3);
       if (m === 'spin') g.msg('DANCE FOR ME!', f.x, f.y - 160, '#ff5a3a', 1.1);
+      if (m === 'deadeye') { g.msg('DEADEYE...', f.x, f.y - 160, '#ff5a3a', 1.1); const A = f as any; A.locked = false; const mz = this.muzzle(f); A.aimA = Math.atan2(h.y - 62 - mz.y, h.x - mz.x); }
+      if (m === 'bigbomb') { g.msg('SAY GOODBYE!', f.x, f.y - 160, '#ff5a3a', 1.2); (f as any).bx = clamp(h.x + h.vx * 0.3, this.x0 + 40, this.x1 - 40); }
       f.cd = rnd(1.4, 2.2) * k;
     }
     B.move = m; f.vx = 0; sfx.tell();
@@ -326,6 +369,16 @@ export class Boss2 {
     const g = this.g;
     switch (B.move) {
       case 'toss': g.throwDynamite(f, h); B.post = 0.35; B.move = null; break;
+      case 'deadeye': {
+        const A = f as any, m = this.muzzle(f), a = A.aimA ?? 0;
+        g.bullets.push({ x: m.x, y: m.y, vx: Math.cos(a) * 1500, vy: Math.sin(a) * 1500, life: 1, dmg: 2, pierce: false, foe: true, kind: 'bullet', hit: new Set(), r: 8, t: 0 });
+        sfx.shotgun(); g.shake = Math.max(g.shake, 8); g.flashAt(m.x, m.y, f.face, 0, 2.6); A.locked = false; B.post = 0.5; B.move = null; break;
+      }
+      case 'bigbomb': {
+        const A = f as any; const fake = { ...h, x: A.bx, vx: 0, plat: null } as unknown as Hero; g.throwDynamite(f, fake);
+        const b = g.bullets[g.bullets.length - 1] as any; b.big = true; b.mx = A.bx; b.my = GROUND; b.fuse = 1.4;
+        B.post = 0.5; B.move = null; break;
+      }
       case 'beams': {
         this.blaze = true; sfx.fireWhoosh(); g.shake = Math.max(g.shake, 5);
         const xs = [h.x + h.vx * 0.4]; for (let i = 1; i < 4; i++) xs.push(h.x + (i % 2 ? 1 : -1) * Math.ceil(i / 2) * rnd(150, 200));
@@ -347,7 +400,7 @@ export class Boss2 {
         for (const dx of [-120, 0, 120]) { const fake = { ...h, x: h.x + dx, vx: 0 } as Hero; g.throwDynamite(f, fake); }
         g.msg('CATCH!', f.x, f.y - 150, '#ffb070', 0.9); B.post = 0.5; B.move = null; break;
       }
-      case 'shoot': B.burst = this.rage ? 5 : 3; (f as any).sht = 0; break;
+      case 'shoot': B.burst = this.rage ? 6 : 4; (f as any).sht = 0; break;
       case 'charge': f.vx = f.face * 640; B.dashHit.clear(); (f as any).run = 0.7; sfx.dash(); break;
       case 'fan': {
         const n = f.hp < FOE.calavera.hp * 0.5 ? 5 : 3;
@@ -405,7 +458,7 @@ export class Boss2 {
   during(f: Foe, h: Hero, B: BA, dt: number) {
     const g = this.g, A = f as any;
     if (B.move === 'shoot') {
-      A.sht -= dt; if (A.sht <= 0 && B.burst > 0) { g.foeShoot(f, h, 520); B.burst--; A.sht = 0.17; }
+      A.sht -= dt; if (A.sht <= 0 && B.burst > 0) { g.foeShoot(f, h, 600); B.burst--; A.sht = 0.15; }
       if (B.burst <= 0 && A.sht <= -0.2) { B.move = null; B.post = 0.3; }
       return;
     }
@@ -490,8 +543,8 @@ export class Boss2 {
     if (f.state === 'dying' || f.state === 'dead') return o + (f.state === 'dying' && f.st < 0.25 ? SIS.hit : SIS.down);
     if (f.stun > 0.05) return o + SIS.hit;
     if (!f.onGround) return o + SIS.jump;
-    if (B.move === 'shoot') return o + SIS.shoot;
-    if (B.move === 'toss' || B.move === 'bundle' || B.move === 'beams' || B.post > 0) return o + SIS.throw;
+    if (B.move === 'shoot' || B.move === 'deadeye') return o + SIS.shoot;
+    if (B.move === 'toss' || B.move === 'bundle' || B.move === 'beams' || B.move === 'bigbomb' || B.post > 0) return o + SIS.throw;
     if (B.move === 'charge' || Math.abs(f.vx) > 5) return o + SIS.run[Math.floor(f.anim * 8) % 2];
     return o + SIS.idle;
   }

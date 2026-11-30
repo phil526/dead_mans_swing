@@ -40,8 +40,8 @@ for (let i = 0; i < (process.env.LONG ? 520 : 400); i++) {
     return { foes: b2.foes.map((f) => [f.kind, f.state, f.hp, Math.round(f.x), Math.round(f.y), f.b.move, !!f.plat]), hp: b2.hp, max: b2.maxHp, rage: b2.rage, done: b2.done, cleared: g.cleared }; });
   for (const f of s.foes) if (f[5]) moves[f[0] + ':' + f[5]] = (moves[f[0] + ':' + f[5]] || 0) + 1;
   if (i % 40 === 0) { console.log('fight', JSON.stringify(s)); await shot('fight-' + i); }
-  if (i === (process.env.LONG ? 330 : 120)) { await ev(() => { const b2 = window.__dms.game.b2; const f = b2.foes[0]; window.__dms.game.hitFoe(f, 999, window.__dms.game.heroes[0], 100); }); killed++; await wait(300); await shot('first-down'); }
-  if (i === (process.env.LONG ? 390 : 220)) { await ev(() => { const g = window.__dms.game; for (const f of g.b2.foes) if (!f.dead) g.hitFoe(f, 999, g.heroes[0], 100); }); await wait(400); await shot('all-down'); }
+  if (i === (process.env.LONG ? 330 : 120)) { await ev(() => { const b2 = window.__dms.game.b2; const f = b2.foes[0]; f.b.dodge = 0; window.__dms.game.hitFoe(f, 999, window.__dms.game.heroes[0], 100); }); killed++; await wait(300); await shot('first-down'); }
+  if (i === (process.env.LONG ? 390 : 220)) { await ev(() => { const g = window.__dms.game; for (const f of g.b2.foes) if (!f.dead) { f.b.dodge = 0; g.hitFoe(f, 999, g.heroes[0], 100); } }); await wait(400); await shot('all-down'); }
   if (s.cleared) { console.log('cleared at', i); break; }
   await wait(70);
 }
