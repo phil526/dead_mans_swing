@@ -8,12 +8,13 @@ import * as sfx from './audio';
 import { Life } from './life';
 import { BossFight } from './boss';
 import { Extras, Weapon, BOUNTIES } from './extras';
+import { Saloon } from './saloon';
 
 export interface Plat { x0: number; x1: number; y: number }
 export interface Ladder { x: number; y0: number; y1: number; drawn: boolean }
 export interface Hook { x: number; y: number }
-export interface Cover { x: number; w: number; h: number; hp: number; max: number; frame: number; s: number; plat: Plat; hitT: number }
-export interface Bld { key: string; x: number; y: number; w: number; h: number; s: number; frame: number; doors: number[]; windows: Hook[]; roofY: number; hidden?: boolean }
+export interface Cover { x: number; w: number; h: number; hp: number; max: number; frame: number; s: number; plat: Plat; hitT: number; at?: string }
+export interface Bld { key: string; x: number; y: number; w: number; h: number; s: number; frame: number; at?: string; doors: number[]; windows: Hook[]; roofY: number; hidden?: boolean }
 
 const G = 1900;
 export const RIDE_K = 0.82; // the hunters' horses are drawn at this scale so they match the outlaw riders
@@ -57,6 +58,8 @@ const FOE: Record<string, { hp: number; score: number; walk: number[]; aim: numb
   garnet: { hp: 100, score: 4000, walk: [1, 2], aim: 4, alt: 3, hit: 6, dead: 7, speed: 170, w: 40, h: 112 },
   calavera: { hp: 170, score: 10000, walk: [1, 2], aim: 3, alt: 4, hit: 8, dead: 9, speed: 210, w: 38, h: 116 },
   ezekiel: { hp: 210, score: 15000, walk: [1, 2], aim: 3, alt: 4, hit: 7, dead: 8, speed: 120, w: 44, h: 124 },
+  // the Golden Spur's bartender, behind his counter (saloon.ts draws him)
+  barkeep: { hp: 9, score: 1000, walk: [0], aim: 99, alt: 99, hit: 99, dead: 99, speed: 0, w: 50, h: 60 },
   thorne: { hp: 300, score: 50000, walk: [1, 2], aim: 3, alt: 4, hit: 8, dead: 9, speed: 90, w: 56, h: 128 },
 };
 export class Foe {
@@ -79,12 +82,13 @@ export class Game {
   time = 0; shake = 0; slowmo = 0; freeze = 0; flashT = 0; banner: { text: string; sub: string; t: number } | null = null;
   boss: Foe | null = null; bossIntro = 0; cleared = false; clearT = 0; over = false; overT = 0; god = false;
   msgs: { text: string; t: number; x: number; y: number; col: string }[] = [];
-  life: Life; bf: BossFight | null = null; b2: Boss2 | null = null; xMax = LEVEL_END - 20; rdt = 0; x: Extras; stage = 1;
+  life: Life; sal: Saloon; bf: BossFight | null = null; b2: Boss2 | null = null; xMax = LEVEL_END - 20; rdt = 0; x: Extras; stage = 1;
   constructor(ids: ('deuce' | 'mars')[], diff = 1, stage = 1) {
     setStage(stage); this.stage = STAGE.n; this.xMax = LEVEL_END - 20;
     this.x = new Extras(this, diff);
     this.buildLevel();
     this.life = new Life(this);
+    this.sal = new Saloon(this);
     ids.forEach((id, i) => { const h = new Hero(id, 120 + i * 70, i); h.maxHp = h.hp = this.x.D.hp; this.heroes.push(h); });
     this.banner = { text: STAGE.name, sub: STAGE.sub, t: 3.2 };
   }
@@ -95,9 +99,10 @@ export class Game {
     for (const [key, x] of STREET) {
       const b = BUILD[key];
       let w = 360, h = 300, s = 1;
-      if (town) { const f = town.frames[b.frame]; s = b.scale; w = f[2] * s; h = f[3] * s; }
+      const at = b.atlas ? ART.atlas[b.atlas] : town;
+      if (at) { const f = at.frames[b.frame]; s = b.scale; w = f[2] * s; h = f[3] * s; }
       const y = GROUND - h;
-      const bl: Bld = { key, x, y, w, h, s, frame: b.frame, doors: (b.doors || []).map((d) => x + d * w), windows: (b.windows || []).map(([wx, wy]) => ({ x: x + wx * w, y: y + wy * h })), roofY: y + (b.plats.length ? Math.min(...b.plats.map((p) => p[2])) : 0.15) * h };
+      const bl: Bld = { key, x, y, w, h, s, frame: b.frame, at: b.atlas, doors: (b.doors || []).map((d) => x + d * w), windows: (b.windows || []).map(([wx, wy]) => ({ x: x + wx * w, y: y + wy * h })), roofY: y + (b.plats.length ? Math.min(...b.plats.map((p) => p[2])) : 0.15) * h };
       this.blds.push(bl);
       for (const p of b.plats) this.plats.push({ x0: x + p[0] * w, x1: x + p[1] * w, y: y + p[2] * h });
       for (const l of b.ladders || []) this.ladders.push({ x: x + l[0] * w, y0: y + l[1] * h, y1: GROUND, drawn: !!l[2] });
@@ -132,12 +137,13 @@ export class Game {
     if (this.banner) { this.banner.t -= dt; if (this.banner.t <= 0) this.banner = null; }
     this.shake = Math.max(0, this.shake - dt * 30); this.flashT = Math.max(0, this.flashT - dt); for (const c of this.covers) c.hitT = Math.max(0, c.hitT - dt);
     for (const h of this.heroes) this.updHero(h, dt);
-    this.updCamera(dt);
-    this.updWaves(dt);
+    this.sal.update(dt);
+    if (!this.sal.active) this.updCamera(dt);
+    if (!this.sal.active && !this.sal.trans) this.updWaves(dt);
     for (const f of this.foes) if (!(this.bf && this.bf.lock && f.kind !== 'boss' && !f.dead)) this.updFoe(f, dt);
     if (this.bf) this.bf.update(dt, this.rdt);
     if (this.b2) this.b2.update(dt);
-    this.life.update(dt);
+    if (!this.sal.active) this.life.update(dt);
     this.foes = this.foes.filter((f) => f.state !== 'gone');
     this.updBullets(dt);
     this.updParts(dt);
@@ -158,7 +164,7 @@ export class Game {
     let want = lead - VW * 0.42;
     want = Math.min(want, tail - 60);
     const C = this.bf?.chase;
-    const limit = this.bf?.ride ? this.camX : C ? (C.lock ? C.gx : C.x1 - VW + (this.bf?.run ? 300 : 50)) : this.lockWave >= 0 ? this.camX : BOSS_X;
+    const limit = this.bf?.ride ? this.camX : C ? (C.lock ? C.gx : C.x1 - VW + (this.bf?.run ? 300 : 50)) : this.lockWave >= 0 ? this.camX : Math.min(BOSS_X, this.sal.camLimit());
     want = clamp(want, this.camX, Math.max(this.camX, limit));
     this.camX += (want - this.camX) * Math.min(1, dt * 6);
     // a gunman left on a roof just behind the arena would hold the boss back off screen: he slips away
@@ -235,6 +241,7 @@ export class Game {
       }
       return;
     }
+    if (this.sal.heroCtl(h, dt)) return;
     if (h.state === 'downed') { h.frame = F.down; h.vx = 0; this.physics(h, dt); return; }
     // --- specials
     if (p.specialP && h.pips >= 1 && h.state !== 'special' && h.state !== 'hurt') this.doSpecial(h);
@@ -555,6 +562,7 @@ export class Game {
     f.st += dt; f.anim += dt; f.flash = Math.max(0, f.flash - dt); f.stun = Math.max(0, f.stun - dt);
     const D = f.d;
     if (f.kind === 'boss') return this.updBoss(f, dt);
+    if (f.kind === 'barkeep') return this.sal.updKeep(f, dt);
     if (this.b2 && BOSS2_KINDS.has(f.kind)) return this.b2.updFoe(f, dt);
     if (f.state === 'dying') {
       f.vy += G * dt; f.x += f.vx * dt; f.y += f.vy * dt;
@@ -685,7 +693,7 @@ export class Game {
   }
 
   hitFoe(f: Foe, dmg: number, by: Hero | undefined, kb: number) {
-    if (f.dead || f.state === 'intro' || (this.bf && this.bf.invulnerable(f))) return;
+    if (f.dead || f.state === 'intro' || (this.bf && this.bf.invulnerable(f)) || this.sal.invulnerable(f)) return;
     if (this.b2 && BOSS2_KINDS.has(f.kind) && (this.b2.invulnerable(f) || this.b2.parry(f, by))) return;
     if (by) { this.x.stats.hits++; dmg = this.x.teamHit(f, by, dmg); }
     // B3: caught reloading, every hit on Gideon counts double
@@ -797,6 +805,7 @@ export class Game {
           if (f.dead || b.hit.has(f) || f.state === 'door' || f.fade < 0.5 || f.state === 'intro' || (this.bf && this.bf.invulnerable(f))) continue;
           // a boss mid-dodge: the shot goes straight past
           if (this.b2 && BOSS2_KINDS.has(f.kind) && this.b2.invulnerable(f)) continue;
+          if (this.sal.invulnerable(f)) continue;
           const bx = f.box();
           if (segHit(ox, oy, b.x, b.y, bx.x0 - b.r, bx.y0 - b.r, bx.x1 + b.r, bx.y1 + b.r)) {
             if (this.x.blocked(f, b)) { b.hit.add(f); if (!b.pierce || true) { b.life = 0; break; } }

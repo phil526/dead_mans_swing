@@ -156,7 +156,8 @@ function drawBuildings(gm: Game, cam: number) {
   const town = ART.atlas[STAGE.atlas];
   for (const b of gm.blds) {
     const x = b.x - cam; if (x > VW + 20 || x + b.w < -20 || b.hidden) continue;
-    if (town) drawFrame(g, town, b.frame, x + b.w / 2, GROUND, false, b.s);
+    const at = b.at ? ART.atlas[b.at] : town;
+    if (at) drawFrame(g, at, b.frame, x + b.w / 2, GROUND, false, b.s);
     else { g.fillStyle = '#7a4a2a'; g.fillRect(x, b.y, b.w, b.h); }
   }
   // ladders the art doesn't already show
@@ -186,8 +187,8 @@ function drawBuildings(gm: Game, cam: number) {
 }
 // barrels and crates sit in front of the actors, so ducking behind one reads as hiding
 function drawCovers(gm: Game, cam: number) {
-  const pr = ART.atlas.rider;
   for (const c of gm.covers) {
+    const pr = c.at ? ART.atlas[c.at] : ART.atlas.rider;
     if (c.hp <= 0) continue; const x = c.x - cam; if (x < -80 || x > VW + 80) continue;
     const jig = c.hitT > 0 ? Math.sin(c.hitT * 120) * 2 : 0;
     if (pr) {
@@ -259,6 +260,7 @@ function foeFrame(f: Foe): number {
   return D.walk[0];
 }
 function drawFoe(f: Foe, cam: number) {
+  if (f.kind === 'barkeep') return; // drawn behind his counter by the saloon
   const at = foeAtlas(f); const x = f.x - cam; if (x < -200 || x > VW + 200) return;
   let fr = foeFrame(f); const A = f as any;
   // aim-down poses for outlaws shooting from roofs and balconies
@@ -762,7 +764,8 @@ function drawGame(gm: Game) {
     g.translate(0, gm.bf.scen.clack * 1.8);
     if (chase.t < 0.5) { const z = 1 + 0.07 * (1 - chase.t / 0.5) ** 2; g.translate(VW / 2, VH * 0.62); g.scale(z, z); g.translate(-VW / 2, -VH * 0.62); }
   }
-  if (ride) { const bc = cam + Math.round(ride.scroll); drawSky(bc); drawSceneryBack(g, gm, t); drawRide(gm, cam); }
+  if (gm.sal.active) gm.sal.drawBack(g, t);
+  else if (ride) { const bc = cam + Math.round(ride.scroll); drawSky(bc); drawSceneryBack(g, gm, t); drawRide(gm, cam); }
   else if (chase) {
     // B9: the camera drops into Silver Creek canyon after the runaway engine
     const cy = Math.round(gm.bf?.run?.camY || 0); if (cy) g.translate(0, -cy);
@@ -770,7 +773,7 @@ function drawGame(gm: Game) {
     drawWreck(g, gm, cam, t, false); drawChaseTrain(g, gm, cam, t); drawWreck(g, gm, cam, t, true); drawLoose(g, gm, cam, t);
   }
   else {
-    drawSky(cam); if (gm.stage === 1) drawBgTrain(g, gm, cam); drawFarTown(cam); drawStreet(gm, cam); drawBuildings(gm, cam); drawBossBack(g, gm, cam, t); drawStreetLife(g, gm, cam, t);
+    drawSky(cam); if (gm.stage === 1) drawBgTrain(g, gm, cam); drawFarTown(cam); drawStreet(gm, cam); drawBuildings(gm, cam); gm.sal.drawStreet(g, cam, t); drawBossBack(g, gm, cam, t); drawStreetLife(g, gm, cam, t);
     drawTrain(g, gm, cam, t); drawFolk(g, gm, cam);
   }
   drawDim(g, gm);
@@ -789,6 +792,7 @@ function drawGame(gm: Game) {
   if (STAGE.night && !ride && !chase) { g.fillStyle = `rgba(20,24,70,${STAGE.night})`; g.fillRect(-20, -20, VW + 40, VH + 40); }
   for (const m of gm.msgs) { g.globalAlpha = Math.min(1, m.t * 3); text(m.text, m.x - cam, m.y, 10, m.col); g.globalAlpha = 1; }
   g.restore();
+  gm.sal.drawFade(g);
   if (gm.slowmo > 0 && !gm.bf?.run) { g.fillStyle = 'rgba(120,0,20,0.12)'; g.fillRect(0, 0, VW, VH); }
   drawHUD(gm);
   if (scene !== 'clear') drawBossOverlay(g, gm, t, text);
@@ -1021,6 +1025,7 @@ function nextStage(old: Game) {
   (window as any).__dms.game = gm;
 }
 function skipToBoss(gm: Game) {
+  gm.sal.abort(); gm.sal.done = true;
   gm.foes = gm.foes.filter((f) => isBoss(f)); gm.pending = []; gm.waveI = WAVES.length; gm.lockWave = -1; gm.bullets = [];
   gm.camX = BOSS_X; for (const h of gm.heroes) { h.x = BOSS_X + 120 + h.idx * 60; h.y = GROUND; h.vy = 0; h.onGround = true; h.plat = null; h.swing = null; h.state = 'normal'; }
 }

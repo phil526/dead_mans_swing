@@ -1,7 +1,7 @@
 // Stage 1: Coldwater Gulch. Buildings come from the 'town' atlas; each building lists its walkable tops
 // (one-way platforms), ladders, lasso hooks, doors and windows as fractions of its own frame (0..1, from the frame's top-left).
 export const GROUND = 468;
-export interface BDef { frame: number; scale: number; plats: number[][]; ladders?: number[][]; hooks?: number[][]; doors?: number[]; windows?: number[][] }
+export interface BDef { frame: number; scale: number; atlas?: string; plats: number[][]; ladders?: number[][]; hooks?: number[][]; doors?: number[]; windows?: number[][] }
 // plats: [x0, x1, y]  ladders: [x, yTop]  hooks: [x, y]  doors: [x]  windows: [x, y]
 const BUILD1: Record<string, BDef> = {
   store: { frame: 0, scale: 1, plats: [[0.02, 0.98, 0.425]], doors: [0.5], windows: [[0.23, 0.73], [0.77, 0.73]] },
