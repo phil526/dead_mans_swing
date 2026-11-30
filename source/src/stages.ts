@@ -13,9 +13,12 @@ const BUILD2: Record<string, BDef> = {
   smithy: { frame: 5, scale: 1, plats: [], doors: [0.5] },
   magazine: { frame: 6, scale: 1, plats: [[0.04, 0.96, 0.06]], doors: [0.5], windows: [[0.2, 0.3], [0.8, 0.3]] },
   mine: { frame: 7, scale: 1, plats: [[0.18, 0.84, 0.1]], doors: [0.5] },
+  // the Golden Spur: you go in through the bat-wing doors and come back out of the big top-floor window (saloon.ts)
+  spur: { frame: 0, scale: 1, atlas: 'spur', plats: [[0.03, 0.97, 0.665], [0.05, 0.95, 0.47], [0.06, 0.52, 0.262], [0.79, 0.94, 0.262]], ladders: [[0.985, 0.665]], doors: [0.312],
+    windows: [[0.19, 0.557], [0.425, 0.557], [0.647, 0.557], [0.846, 0.557], [0.217, 0.367], [0.402, 0.367]] },
 };
 const STREET2: [string, number][] = [
-  ['assay', 260], ['rest', 800], ['powder', 1400], ['smithy', 1960], ['headframe', 2560], ['rest', 3000], ['assay', 3560], ['powder', 4050],
+  ['assay', 260], ['rest', 800], ['powder', 1400], ['smithy', 1960], ['headframe', 2560], ['spur', 2970], ['assay', 3560], ['powder', 4050],
   ['tipple', 4560], ['magazine', 5150], ['headframe', 5560], ['mine', 5870],
 ];
 const WAVES2: [number, Spawn[], boolean?][] = [
@@ -25,7 +28,7 @@ const WAVES2: [number, Spawn[], boolean?][] = [
   [1100, [['rifle', 'win', 1400 + 0.25, 0.2], ['rifle', 'win', 1400 + 0.75, 0.9], ['bomb', 'door', 1400, 1.8], ['knife', 'R', 0, 2.6], ['bounty:dusty', 'R', 0, 3.6]], true],
   [1600, [['gatling', 'R', 0, 0.6], ['rifle', 'door', 1960, 1.6], ['lasso', 'R', 0, 2.6]]],
   [2100, [['sniper', 'roof', 2560, 0.5], ['knife', 'R', 0, 1.2], ['bomb', 'R', 0, 2.0], ['rifle', 'L', 0, 2.8]]],
-  [2500, [['rifle', 'win', 3000 + 0.17, 0.3], ['rifle', 'win', 3000 + 0.83, 1.1], ['shield', 'R', 0, 1.8], ['bounty:pete', 'door', 3000, 2.8], ['bomb', 'roof', 3000, 3.6]], true],
+  [2500, [['rifle', 'win', 2970 + 0.19, 0.3], ['rifle', 'win', 2970 + 0.647, 1.1], ['shield', 'R', 0, 1.8], ['bounty:pete', 'door', 2970, 2.8], ['bomb', 'roof', 2970, 3.6]], true],
   [3050, [['rider', 'R', 0, 0.5], ['rifle', 'roof', 3560, 1.3], ['knife', 'R', 0, 2.1], ['lasso', 'L', 0, 2.6]]],
   [3500, [['bomb', 'roof', 4050, 0.3], ['rifle', 'win', 4050 + 0.25, 0.8], ['brute', 'R', 0, 1.6], ['knife', 'R', 0, 2.4], ['bounty:lou', 'R', 0, 3.4]], true],
   [4000, [['sniper', 'roof', 4560, 0.4], ['gatling', 'R', 0, 1.2], ['bomb', 'R', 0, 2.2], ['knife', 'L', 0, 2.8]]],

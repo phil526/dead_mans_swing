@@ -16,7 +16,7 @@ console.log('stage', await ev(() => [window.__dms.game.stage, window.__dms.game.
 await shot('start');
 // walk the street: the bot moves right and shoots; screenshots every so often
 let lastShot = -1e9;
-for (let i = 0; i < 900; i++) {
+for (let i = 0; i < 2200; i++) {
   const s = await ev(() => { const g = window.__dms.game, T = window.__dms.testInput; const h = g.heroes[0];
     const fs = g.foes.filter((f) => !f.dead && f.x > g.camX - 50 && f.x < g.camX + 1000);
     for (const f of fs) if (f.st > 2.5 && f.kind !== 'ruby' && f.kind !== 'garnet' && f.kind !== 'calavera') g.hitFoe(f, 99, h, 100);

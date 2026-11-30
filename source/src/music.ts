@@ -70,6 +70,15 @@ Bb6:4 A6:4 G6:4 D6:4 | C#6:4 E6:4 A6:8 | Bb6:2 A6:2 G6:2 F6:2 D6:4 Bb5:4 | A5:2 
 
 function mk(inst: string, evs: Ev[], vol: number, tr = 0): Track { return { inst, evs, vol, tr }; }
 function shift(evs: Ev[], by: number): Ev[] { return evs.map((e) => ({ ...e, s: e.s + by })); }
+// the Golden Spur's piano: a jaunty honky-tonk rag (stride left hand, a bright right hand)
+const SALOON_CH = ['C', 'C', 'A7', 'A7', 'D7', 'G7', 'C', 'G7', 'C', 'C7', 'F', 'F#dim', 'C', 'A7', 'D7', 'G7'];
+const SALOON_MEL = `E5:2 G5:2 C6:3 A5:1 G5:2 E5:2 C5:4 | D5:2 E5:2 G5:4 E5:2 C5:2 r:4 | C#5:2 E5:2 A5:3 G5:1 E5:2 C#5:2 A4:4 | G4:2 A4:2 C#5:2 E5:2 G5:8 |
+  F#5:2 A5:2 D6:3 C6:1 A5:2 F#5:2 D5:4 | G5:3 F5:1 D5:2 B4:2 G4:4 B4:4 | C5:2 E5:2 G5:2 C6:2 B5:2 A5:2 G5:2 E5:2 | D5:4 F5:4 B4:4 G4:4 |
+  E5:2 G5:2 C6:3 A5:1 G5:2 E5:2 C5:4 | Bb4:2 C5:2 E5:2 G5:2 Bb5:8 | A5:3 G5:1 F5:2 C5:2 A4:4 F5:4 | F#5:2 A5:2 C6:4 A5:2 F#5:2 r:4 |
+  G5:2 E5:2 C5:2 E5:2 G5:3 A5:1 G5:4 | A5:2 C#6:2 E6:2 C#6:2 A5:8 | D6:3 C6:1 A5:2 F#5:2 D5:4 C6:4 | B5:2 G5:2 F5:2 D5:2 B4:4 G4:4 |`;
+function strideTrack(chords: string[]): Ev[] { // oom-pah: a low root (then fifth) on 1 and 3, the chord on 2 and 4
+  const evs: Ev[] = []; chords.forEach((c, b) => { const { root, tones } = chord(c, 2); const t3 = tones.slice(1).map((n) => n + 12); for (const [s, lo] of [[0, true], [4, false], [8, true], [12, false]] as [number, boolean][]) evs.push({ s: b * 16 + s, len: 3, notes: lo ? [s === 0 ? root : root + 7] : [tones[0] + 12, ...t3] }); }); return evs;
+}
 const SONGS: Record<string, () => Song> = {
   title: () => {
     const mel = parse(TITLE_MEL).evs; const n = TITLE_CH.length;
@@ -86,6 +95,13 @@ const SONGS: Record<string, () => Song> = {
       mk('bass', bassTrack(STAGE_CH, 'gallop'), 0.4), mk('pluck', strumTrack(STAGE_CH), 0.09), mk('strings', padTrack(STAGE_CH), 0.11),
       mk('brass', stabTrack(STAGE_CH, [0, 6]), 0.13),
       mk('drums', drumTrack(n, { k: 'k.....k.k.......', s: '....S.......S..s', h: 'h.h.h.h.h.h.h.h.' }, { 15: { k: 'k.....k.k.......', T: '........ttTTttTT' }, 31: { k: 'k.....k.k.......', s: '....S...SSSSSSSS' } }, [0, 16]), 0.55),
+    ] };
+  },
+  saloon: () => {
+    const mel = parse(SALOON_MEL).evs; const n = SALOON_CH.length;
+    return { bpm: 132, len: n * 16, tracks: [
+      mk('piano', mel, 0.5), mk('piano', mel.filter((e) => e.len >= 3), 0.16, -12), mk('piano', strideTrack(SALOON_CH), 0.3),
+      mk('drums', drumTrack(n, { k: 'k.......k.......', s: '....s.......s...', h: '..h...h...h...h.' }), 0.22),
     ] };
   },
   boss: () => {
@@ -150,6 +166,11 @@ function play(inst: string, notes: number[], t: number, dur: number, vol: number
     for (const n of notes) for (const d of [-12, 0, 11]) osc('sawtooth', hz(n), t, end + 0.6, d).connect(f);
     if (inst === 'tremolo') adsr(g.gain, t, 0.005, 0.05, 0.5, 0.03, end, vol * 0.25);
     else adsr(g.gain, t, 0.35, 0.5, 0.8, 0.25, end - 0.05, vol * 0.18 / notes.length); return;
+  }
+  if (inst === 'piano') { // honky-tonk upright: two strings a little out of tune with each other, a bright hammer and a quick decay
+    const f = ac.createBiquadFilter(); f.type = 'lowpass'; f.frequency.setValueAtTime(5200, t); f.frequency.setTargetAtTime(1400, t, 0.25); f.connect(g);
+    for (const n of notes) { osc('triangle', hz(n), t, end + 0.5, -11).connect(f); osc(pulse25, hz(n), t, end + 0.5, 12).connect(f); osc('sine', hz(n) * 2, t, t + 0.08).connect(f); }
+    const pk = vol * 0.42 / Math.sqrt(notes.length); g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(pk, t + 0.004); g.gain.setTargetAtTime(pk * 0.35, t + 0.004, 0.18); g.gain.setValueAtTime(pk * 0.3, end); g.gain.setTargetAtTime(0.0001, end, 0.08); return;
   }
   if (inst === 'pluck') { // nylon-ish guitar
     const f = ac.createBiquadFilter(); f.type = 'lowpass'; f.frequency.setValueAtTime(4000, t); f.frequency.setTargetAtTime(600, t, 0.05); f.connect(g);
