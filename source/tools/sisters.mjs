@@ -29,13 +29,13 @@ for (let i = 0; i < 520; i++) {
   if (i === 40) await ev(() => { window.__dms.game.b2.comboT = 0; });
   if (i === 140) await ev(() => { window.__dms.game.b2.comboT = 0; });
   if (i === 240) await ev(() => { window.__dms.game.b2.swapT = 0; });
-  if (i === 300) { await ev((k) => { const g = window.__dms.game; const f = g.b2.foes.find((f) => f.kind === k); g.hitFoe(f, 999, g.heroes[0], 100); }, FIRST); }
+  if (i === 300) { await ev((k) => { const g = window.__dms.game; const f = g.b2.foes.find((f) => f.kind === k); f.b.dodge = 0; g.hitFoe(f, 999, g.heroes[0], 100); }, FIRST); }
   const types = [s.kegs && 'keg', s.beams && 'beams', s.marks && !s.kegs && 'mark', s.foes.some((f) => f[3] === 'charge' && f[4]) && 'charge', s.spin && 'spin', i >= 244 && i <= 262 && 'swap'].filter(Boolean);
   for (const ty of types) { const c = (shotN[ty] || 0); if (c < 2 && i - (lastT[ty] || -99) >= 5) { shotN[ty] = c + 1; lastT[ty] = i; await shot(ty + '-' + c); break; } }
   if (i % 60 === 0) console.log(i, JSON.stringify(s));
   await wait(60);
 }
-await ev(() => { const g = window.__dms.game; for (const f of g.b2.foes) if (!f.dead) g.hitFoe(f, 999, g.heroes[0], 100); }); await wait(6000);
+await ev(() => { const g = window.__dms.game; for (const f of g.b2.foes) if (!f.dead) { f.b.dodge = 0; g.hitFoe(f, 999, g.heroes[0], 100); } }); await wait(6000);
 console.log('seen', Object.keys(seen).join(' '));
 console.log('cleared', await ev(() => window.__dms.game.cleared));
 console.log(errs.length ? errs.join('\n') : 'no errors');

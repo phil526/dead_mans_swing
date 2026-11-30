@@ -343,7 +343,23 @@ function boss2Glow(gm: Game, f: Foe, at: AtlasX, fr: number, x: number, y: numbe
 // Garnet's charge: the path she's about to take shows on the ground while she scrapes her boot
 function drawChargeLane(gm: Game, cam: number) {
   for (const f of gm.b2!.foes) {
-    const B = (f as any).b; if (f.dead || !B || B.move !== 'charge' || B.tell <= 0) continue;
+    const B = (f as any).b, A = f as any; if (f.dead || !B || B.tell <= 0) continue;
+    if (B.move === 'deadeye') {
+      // her sight line: thin and red while it tracks you, then bright and flashing once it locks
+      const m = gm.b2!.muzzle(f), a = A.aimA ?? 0, L = 1300; const lock = B.tell <= 0.38; const fl = Math.floor(t * 24) % 2;
+      g.strokeStyle = lock ? (fl ? 'rgba(255,255,255,0.95)' : 'rgba(255,40,30,0.95)') : `rgba(255,30,30,${0.6 + 0.3 * Math.sin(t * 30)})`; g.lineWidth = lock ? 3.5 : 2.2;
+      g.beginPath(); g.moveTo(m.x - cam, m.y); g.lineTo(m.x - cam + Math.cos(a) * L, m.y + Math.sin(a) * L); g.stroke();
+      g.fillStyle = lock ? '#fff' : '#ff3a2a'; g.beginPath(); g.arc(m.x - cam, m.y, lock ? 5 : 3, 0, Math.PI * 2); g.fill();
+      continue;
+    }
+    if (B.move === 'bigbomb') {
+      const x = A.bx - cam, pulse = 0.5 + 0.5 * Math.sin(t * 22), k = 1 - B.tell / 1.3;
+      g.fillStyle = `rgba(255,50,30,${0.15 + 0.25 * k + 0.1 * pulse})`; g.beginPath(); g.ellipse(x, GROUND + 2, 160, 20, 0, 0, Math.PI * 2); g.fill();
+      g.strokeStyle = `rgba(255,211,107,${0.5 + 0.4 * pulse})`; g.lineWidth = 2; g.stroke();
+      g.fillStyle = '#ffd36b'; star(x, GROUND - 40 - 6 * pulse, 9, t * 8); g.fill();
+      continue;
+    }
+    if (B.move !== 'charge') continue;
     const x = f.x - cam, len = Math.min(460, f.face > 0 ? gm.b2!.x1 - f.x : f.x - gm.b2!.x0); const pulse = 0.5 + 0.5 * Math.sin(t * 30);
     g.fillStyle = `rgba(255,70,30,${0.28 + 0.2 * pulse})`; g.fillRect(f.face > 0 ? x : x - len, GROUND - 4, len, 12);
     g.fillStyle = `rgba(255,210,110,${0.5 + 0.4 * pulse})`;
@@ -529,8 +545,9 @@ function drawBullets(gm: Game, cam: number) {
       if (M.mx !== undefined) {
         // where a boss's stick will land, then the reach of its blast as the fuse burns down
         const pulse = 0.5 + 0.5 * Math.sin(t * 24);
-        if (!b.bounced) { const mx = M.mx - cam; g.strokeStyle = `rgba(255,${150 + 80 * pulse},60,0.85)`; g.lineWidth = 2; g.beginPath(); g.ellipse(mx, M.my + 2, 26 + 6 * pulse, 6, 0, 0, Math.PI * 2); g.stroke(); g.fillStyle = 'rgba(255,90,40,0.22)'; g.fill(); }
-        else { const k = 1 - Math.max(0, b.fuse || 0) / 1.7; g.fillStyle = `rgba(255,70,30,${0.12 + 0.3 * k * (0.6 + 0.4 * pulse)})`; g.beginPath(); g.ellipse(x, b.y + 10, 96, 12, 0, 0, Math.PI * 2); g.fill(); g.strokeStyle = `rgba(255,200,90,${0.35 + 0.5 * k})`; g.lineWidth = 2; g.stroke(); }
+        if (!b.bounced && M.big) { const mx = M.mx - cam; g.fillStyle = `rgba(255,50,30,${0.25 + 0.2 * pulse})`; g.beginPath(); g.ellipse(mx, M.my + 2, 160, 20, 0, 0, Math.PI * 2); g.fill(); g.strokeStyle = '#ffd36b'; g.lineWidth = 2; g.stroke(); }
+        else if (!b.bounced) { const mx = M.mx - cam; g.strokeStyle = `rgba(255,${150 + 80 * pulse},60,0.85)`; g.lineWidth = 2; g.beginPath(); g.ellipse(mx, M.my + 2, 26 + 6 * pulse, 6, 0, 0, Math.PI * 2); g.stroke(); g.fillStyle = 'rgba(255,90,40,0.22)'; g.fill(); }
+        else { const k = 1 - Math.max(0, b.fuse || 0) / 1.7; g.fillStyle = `rgba(255,70,30,${0.12 + 0.3 * k * (0.6 + 0.4 * pulse)})`; const R = M.big ? 160 : 96; g.beginPath(); g.ellipse(x, b.y + 10, R, R / 8, 0, 0, Math.PI * 2); g.fill(); g.strokeStyle = `rgba(255,200,90,${0.35 + 0.5 * k})`; g.lineWidth = 2; g.stroke(); }
       }
       if (drawProp(g, ART.atlas.props, PROP.dyn, x, y, 0.36, (b.bounced ? 0 : b.t * 9) + Math.PI / 2)) { if (blink) { g.fillStyle = 'rgba(255,60,40,0.5)'; g.beginPath(); g.arc(x, y, 15, 0, Math.PI * 2); g.fill(); } continue; }
       g.save(); g.translate(x, y); g.rotate(b.bounced ? 0 : b.t * 9);

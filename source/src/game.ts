@@ -53,8 +53,8 @@ const FOE: Record<string, { hp: number; score: number; walk: number[]; aim: numb
   sniper: { hp: 2, score: 300, walk: [11], aim: 11, alt: 11, hit: 11, dead: 11, speed: 0, w: 120, h: 44 },
   boss: { hp: 110, score: 5000, walk: [1, 2], aim: 4, alt: 3, hit: 8, dead: 10, speed: 150, w: 44, h: 118 },
   // stage 2: the Ashford Sisters (frames are in boss2.ts), stage 3: Senora Calavera
-  ruby: { hp: 85, score: 4000, walk: [1, 2], aim: 4, alt: 3, hit: 6, dead: 7, speed: 170, w: 40, h: 112 },
-  garnet: { hp: 85, score: 4000, walk: [1, 2], aim: 4, alt: 3, hit: 6, dead: 7, speed: 170, w: 40, h: 112 },
+  ruby: { hp: 100, score: 4000, walk: [1, 2], aim: 4, alt: 3, hit: 6, dead: 7, speed: 170, w: 40, h: 112 },
+  garnet: { hp: 100, score: 4000, walk: [1, 2], aim: 4, alt: 3, hit: 6, dead: 7, speed: 170, w: 40, h: 112 },
   calavera: { hp: 170, score: 10000, walk: [1, 2], aim: 3, alt: 4, hit: 8, dead: 9, speed: 210, w: 38, h: 116 },
   ezekiel: { hp: 210, score: 15000, walk: [1, 2], aim: 3, alt: 4, hit: 7, dead: 8, speed: 120, w: 44, h: 124 },
   thorne: { hp: 300, score: 50000, walk: [1, 2], aim: 3, alt: 4, hit: 8, dead: 9, speed: 90, w: 56, h: 128 },
@@ -775,7 +775,7 @@ export class Game {
         if (Math.random() < 0.6) this.parts.push({ x: b.x, y: b.y - 8, vx: rnd(-30, 30), vy: rnd(-60, -20), life: 0.3, max: 0.3, kind: 'spark', s: 2 });
         let floor = GROUND; for (const pl of this.plats) if (b.x >= pl.x0 && b.x <= pl.x1 && oy <= pl.y && b.y >= pl.y) floor = pl.y;
         if (b.y >= floor && b.vy > 0) { b.y = floor; b.vy = b.bounced ? 0 : -b.vy * 0.25; b.vx *= 0.4; b.bounced = true; }
-        if (b.fuse! <= 0) { b.life = 0; this.boom(b.x, b.y - 10, b.kind === 'ace' ? 0.85 : 1.2, true, b.kind === 'hdyn' ? b.owner : undefined); }
+        if (b.fuse! <= 0) { b.life = 0; this.boom(b.x, b.y - 10, b.kind === 'ace' ? 0.85 : (b as any).big ? 2 : 1.2, true, b.kind === 'hdyn' ? b.owner : undefined); }
         continue;
       }
       if (b.y >= GROUND + 4 && b.vy > 0) { b.life = 0; this.puff(b.x, GROUND, '#c99a62'); continue; }
@@ -795,6 +795,8 @@ export class Game {
         for (const d of this.bullets) if (d.foe && (d.kind === 'card' || d.kind === 'knife' || d.kind === 'rope') && d.life > 0 && Math.hypot(d.x - b.x, d.y - b.y) < (d.kind === 'rope' ? 24 : 16)) { d.life = 0; this.spark(d.x, d.y); if (d.kind === 'rope') this.msg('CUT!', d.x, d.y - 30, '#7affb0', 0.7); }
         for (const f of this.foes) {
           if (f.dead || b.hit.has(f) || f.state === 'door' || f.fade < 0.5 || f.state === 'intro' || (this.bf && this.bf.invulnerable(f))) continue;
+          // a boss mid-dodge: the shot goes straight past
+          if (this.b2 && BOSS2_KINDS.has(f.kind) && this.b2.invulnerable(f)) continue;
           const bx = f.box();
           if (segHit(ox, oy, b.x, b.y, bx.x0 - b.r, bx.y0 - b.r, bx.x1 + b.r, bx.y1 + b.r)) {
             if (this.x.blocked(f, b)) { b.hit.add(f); if (!b.pierce || true) { b.life = 0; break; } }
