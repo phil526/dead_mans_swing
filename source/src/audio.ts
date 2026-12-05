@@ -55,7 +55,7 @@ export function special() { if (!ok()) return; const t = ac!.currentTime; tone(t
 export function bossIntro() { if (!ok()) return; setTimeout(() => voice('bossLaugh', 0.7, 1, 0), 900); const t = ac!.currentTime; [0, 0.18, 0.36].forEach((d, i) => tone(t + d, 0.5, [196, 233, 147][i], [196, 233, 147][i], 0.22, 'sawtooth')); nz(t, 1.2, 200, 0.7, 0.3, 'lowpass'); }
 export function bossDie() { if (!ok()) return; voice('bossDie', 0.8, 1, 0); boom(); setTimeout(boom, 350); setTimeout(boom, 800); }
 export function fanfare() { if (!ok()) return; const t = ac!.currentTime + 0.4; [523, 659, 784, 1047, 784, 1047].forEach((f, i) => tone(t + i * 0.13, i === 5 ? 0.9 : 0.16, f, f, 0.16, 'square', sfxBus, 0.01)); }
-export function chime(k: 'menuMove' | 'menuOk') { if (!ok() || !chimeBufs[k]) return; const s = ac!.createBufferSource(); s.buffer = chimeBufs[k]; const g = ac!.createGain(); g.gain.value = 0.9; s.connect(g); g.connect(sfxBus); s.start(); }
+export function chime(k: 'menuMove' | 'menuOk') { if (!ok() || !chimeBufs[k]) return; const s = ac!.createBufferSource(); s.buffer = chimeBufs[k]; const g = ac!.createGain(); g.gain.value = k === 'menuOk' ? 0.72 : 0.9; /* the three-bell chime a little quieter (5 Dec) */ s.connect(g); g.connect(sfxBus); s.start(); }
 export function coinIn() { if (!ok()) return; const t = ac!.currentTime; tone(t, 0.06, 988, 988, 0.2, 'square'); tone(t + 0.06, 0.25, 1319, 1319, 0.2, 'square'); }
 
 // ---------------- music lives in music.ts (16-bit synth chip + sequencer)

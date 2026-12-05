@@ -6,7 +6,7 @@ import { BOSS2_KINDS, BOSS_INFO } from './boss2';
 import { WEAPONS, BOUNTIES, DIFFS } from './extras';
 import { drawFrame, drawFrameX, silhouette, drawProp, PROP, propH } from './sprites';
 import { cpuPad } from './ai';
-import { pollInput, initTouch, touch, testInput, Device, blankPad, Act, Kind, bindLabel, setBind, resetBinds, capture, captureReset, takeNav, padCount, BIND, bindName } from './input';
+import { pollInput, initTouch, touch, testInput, Device, blankPad, Act, Kind, bindLabel, setBind, resetBinds, capture, captureReset, takeNav, padCount, BIND, bindName , touchPref, chooseDpad } from './input';
 import { skinButtons } from './buttons';
 import { GROUND, BOSS_X, WAVES, STAGE, STAGES } from './level';
 import * as sfx from './audio';
@@ -45,11 +45,13 @@ const FONT = '"Press Start 2P", monospace';
 type Scene = 'loading' | 'title' | 'select' | 'game' | 'help' | 'clear' | 'controls' | 'bonus' | 'ending';
 let scene: Scene = 'loading'; let loadF = 0; let t = 0;
 let game: Game | null = null; let paused = false; let pauseSel = 0;
-const MENU = ['1 PLAYER', '1 PLAYER + CPU PARTNER', '2 PLAYERS', 'TEST STAGE (GOD MODE)', 'HOW TO PLAY', 'CONTROLS', 'START AT'];
+const MENU = ['1 PLAYER', '1 PLAYER + CPU PARTNER', '2 PLAYERS', 'TEST STAGE (GOD MODE)', 'HOW TO PLAY', 'CONTROLS', 'START AT', 'TOUCH'];
+const TOUCH_LBL = () => 'TOUCH CONTROLS: ' + (touchPref.dpad ? 'D-PAD' : 'JOYSTICK');
+function toggleDpad() { chooseDpad(!touchPref.dpad); sfx.chime('menuMove'); }
 // stages unlock as you reach them (the test stage can start anywhere)
 let reached = 1; try { reached = Math.max(1, Number(localStorage.getItem('dms_reached_v1')) || 1); } catch { /* storage blocked */ }
 function reach(n: number) { if (n > reached) { reached = n; try { localStorage.setItem('dms_reached_v1', String(n)); } catch { /* storage blocked */ } } }
-let menuSel = 0; const MY0 = 418, MDY = 17; let stageSel = 1; let endT = 0; let endScores: [string, number][] = []; let cpuMode = false;
+let menuSel = 0; const MY0 = 410, MDY = 16; let stageSel = 1; let endT = 0; let endScores: [string, number][] = []; let cpuMode = false;
 let testStage = false; let need = 1;
 type SelP = { dev: string; cur: number; ok: boolean };
 let sel: SelP[] = []; let selGo = -1;
@@ -812,6 +814,7 @@ function updateTitle(devs: Device[]) {
   for (const d of devs) {
     if (d.pad.upP) { menuSel = (menuSel + MENU.length - 1) % MENU.length; sfx.chime('menuMove'); }
     if (d.pad.downP) { menuSel = (menuSel + 1) % MENU.length; sfx.chime('menuMove'); }
+    if (menuSel === 7 && (d.pad.leftP || d.pad.rightP)) toggleDpad();
     if (menuSel === 6 && (d.pad.leftP || d.pad.rightP)) { stageSel = (stageSel - 1 + (d.pad.rightP ? 1 : STAGES.length - 1)) % STAGES.length + 1; sfx.chime('menuMove'); }
   }
   let pick: Device | undefined | 'tap' = devsPressed(devs, 'fireP') || devsPressed(devs, 'startP') || devsPressed(devs, 'jumpP');
@@ -822,6 +825,7 @@ function updateTitle(devs: Device[]) {
   if (menuSel === 4) { scene = 'help'; return; }
   if (menuSel === 5) { openControls('title'); return; }
   if (menuSel === 6) { stageSel = stageSel % STAGES.length + 1; return; }
+  if (menuSel === 7) { chooseDpad(!touchPref.dpad); return; }
   if (menuSel !== 3 && stageSel > reached) stageSel = reached;
   testStage = menuSel === 3; need = menuSel === 2 ? 2 : 1; cpuMode = menuSel === 1;
   sel = [{ dev: devId, cur: 0, ok: false }]; selGo = -1; scene = 'select';
@@ -830,11 +834,11 @@ function drawTitle() {
   g.fillStyle = '#120810'; g.fillRect(0, 0, VW, VH);
   const im = ART.img.title;
   if (im) { const w = VW, h = (im.height / im.width) * w; g.drawImage(im, 0, 0, w, h); const gr = g.createLinearGradient(0, h - 90, 0, h); gr.addColorStop(0, 'rgba(18,8,16,0)'); gr.addColorStop(1, 'rgba(18,8,16,1)'); g.fillStyle = gr; g.fillRect(0, h - 90, w, 90); }
-  text('THE HALCYON TERRITORY, 1889', VW / 2, 398, 9, '#e8b04a');
+  text('THE HALCYON TERRITORY, 1889', VW / 2, 391, 9, '#e8b04a');
   MENU.forEach((m0, i) => {
-    const m = i === 6 ? '< START AT: ' + STAGES[stageSel - 1].name + '  ' + STAGES[stageSel - 1].sub + (stageSel > reached ? '  (TEST STAGE ONLY)' : '') + ' >' : m0;
+    const m = i === 7 ? TOUCH_LBL() : i === 6 ? '< START AT: ' + STAGES[stageSel - 1].name + '  ' + STAGES[stageSel - 1].sub + (stageSel > reached ? '  (TEST STAGE ONLY)' : '') + ' >' : m0;
     const y = MY0 + i * MDY; const on = i === menuSel;
-    if (on) { g.fillStyle = 'rgba(232,176,74,0.16)'; g.fillRect(VW / 2 - 190, y - 13, 380, 17); text('>', VW / 2 - 176, y, 11, '#ffd36b'); }
+    if (on) { g.fillStyle = 'rgba(232,176,74,0.16)'; g.fillRect(VW / 2 - 190, y - 13, 380, 16); text('>', VW / 2 - 176, y, 11, '#ffd36b'); }
     text(m, VW / 2, y, 11, on ? '#ffd36b' : '#d8c0a0');
   });
   text('© 2026  HALCYON TERRITORY', VW - 12, VH - 6, 6, '#7a6050', 'right', '');
@@ -1029,15 +1033,16 @@ function skipToBoss(gm: Game) {
   gm.foes = gm.foes.filter((f) => isBoss(f)); gm.pending = []; gm.waveI = WAVES.length; gm.lockWave = -1; gm.bullets = [];
   gm.camX = BOSS_X; for (const h of gm.heroes) { h.x = BOSS_X + 120 + h.idx * 60; h.y = GROUND; h.vy = 0; h.onGround = true; h.plat = null; h.swing = null; h.state = 'normal'; }
 }
-const pauseItems = () => ['RESUME', 'GOD MODE: ' + (game?.god ? 'ON' : 'OFF'), 'SKIP TO THE BOSS', 'SPAWN: ' + SPAWN_KINDS[spawnK].toUpperCase(), 'CONTROLS', 'QUIT TO TITLE'];
+const pauseItems = () => ['RESUME', 'GOD MODE: ' + (game?.god ? 'ON' : 'OFF'), 'SKIP TO THE BOSS', 'SPAWN: ' + SPAWN_KINDS[spawnK].toUpperCase(), TOUCH_LBL(), 'CONTROLS', 'QUIT TO TITLE'];
 function pauseDo(i: number) {
   const gm = game!; sfx.chime('menuOk');
   if (i === 0) paused = false;
   if (i === 1) gm.god = !gm.god;
   if (i === 2) { skipToBoss(gm); paused = false; }
   if (i === 3) { gm.spawn([SPAWN_KINDS[spawnK], 'R', 0, 0], -1); paused = false; }
-  if (i === 4) openControls('game');
-  if (i === 5) { scene = 'title'; game = null; sfx.music('title'); }
+  if (i === 4) chooseDpad(!touchPref.dpad);
+  if (i === 5) openControls('game');
+  if (i === 6) { scene = 'title'; game = null; sfx.music('title'); }
 }
 function updateGame(devs: Device[], dt: number) {
   const gm = game!;
@@ -1049,6 +1054,7 @@ function updateGame(devs: Device[], dt: number) {
     for (const d of devs) {
       if (d.pad.upP) { pauseSel = (pauseSel + items.length - 1) % items.length; sfx.chime('menuMove'); }
       if (d.pad.downP) { pauseSel = (pauseSel + 1) % items.length; sfx.chime('menuMove'); }
+      if (pauseSel === 4 && (d.pad.leftP || d.pad.rightP)) toggleDpad();
       if (pauseSel === 3 && (d.pad.leftP || d.pad.rightP)) { spawnK = (spawnK + (d.pad.rightP ? 1 : SPAWN_KINDS.length - 1)) % SPAWN_KINDS.length; sfx.chime('menuMove'); }
       if (d.pad.startP) { paused = false; sfx.chime('menuOk'); return; }
       if (d.pad.fireP || d.pad.jumpP) { pauseDo(pauseSel); return; }
