@@ -587,6 +587,10 @@ function drawParts(gm: Game, cam: number) {
       case 'cinder': g.globalAlpha = Math.min(1, k * 2); g.fillStyle = k > 0.55 ? '#ffd36b' : '#ff7a2a'; g.fillRect(x - p.s / 2, y - p.s / 2, p.s, p.s); g.globalAlpha = 1; break;
       case 'hat': { const al = ART.atlas.alongside; if (!al) break; g.save(); g.translate(x, y); g.rotate(p.rot || 0); g.globalAlpha = Math.min(1, k * 3); const f = al.frames[7 + (p.s | 0)]; drawFrame(g, al, 7 + (p.s | 0), 0, f[3] * 0.18, false, 0.36); g.globalAlpha = 1; g.restore(); break; }
       case 'star': g.globalAlpha = Math.min(1, k * 1.6); g.fillStyle = '#ffd34a'; star(x, y, p.s, p.rot || 0); g.fill(); g.strokeStyle = '#a0600a'; g.lineWidth = 1; g.stroke(); g.globalAlpha = 1; break;
+      // an outlaw's gun glints as he lines up a shot: the twinkle grows until the shot comes (the reaction cue)
+      case 'glint': { const r = p.s * (0.35 + 0.65 * (1 - k)); g.save(); g.globalCompositeOperation = 'lighter'; g.globalAlpha = 0.75 + 0.25 * Math.sin(t * 40); g.fillStyle = k < 0.35 ? '#ffb36a' : '#fff2c0';
+        g.beginPath(); g.moveTo(x - r, y); g.lineTo(x, y - r * 0.16); g.lineTo(x + r, y); g.lineTo(x, y + r * 0.16); g.closePath(); g.fill();
+        g.beginPath(); g.moveTo(x, y - r * 0.7); g.lineTo(x + r * 0.12, y); g.lineTo(x, y + r * 0.7); g.lineTo(x - r * 0.12, y); g.closePath(); g.fill(); g.restore(); break; }
       case 'pop': g.strokeStyle = `rgba(255,220,110,${k})`; g.lineWidth = 2; g.beginPath(); g.arc(x, y, 5 + (1 - k) * 10, 0, Math.PI * 2); g.stroke(); break;
       case 'boom': {
         const r = p.s * (1.15 - k * 0.5);
@@ -751,9 +755,13 @@ function drawHUD(gm: Game) {
     const f = gm.b2 ? gm.b2.hp / gm.b2.maxHp : Math.max(0, b.hp / FOE.boss.hp); const w = 420, x = (VW - w) / 2, y = VH - 30;
     text(STAGE.bossName, VW / 2, y - 8, 9, '#ffd36b');
     g.fillStyle = '#1a0d14'; g.fillRect(x - 3, y - 3, w + 6, 16); g.fillStyle = '#4a1020'; g.fillRect(x, y, w, 10);
+    // delayed damage: a pale strip shows what the last shots took, holds a moment, then drains to the real bar
+    { const L = bossLag; const dt = Math.min(0.1, Math.max(0, gm.time - L.at)); L.at = gm.time; if (L.of !== b || f >= L.v) { L.of = b; L.v = f; L.hold = 0; } else { if (!L.hold) L.hold = gm.time + 0.45; if (gm.time > L.hold) L.v = Math.max(f, L.v - 0.5 * dt); }
+      if (L.v > f) { g.fillStyle = '#fff2d0'; g.fillRect(x, y, w * Math.min(1, L.v), 10); } }
     g.fillStyle = b.phase ? '#ff3a5a' : '#c0182a'; g.fillRect(x, y, w * f, 10); g.fillStyle = 'rgba(255,255,255,0.35)'; g.fillRect(x, y, w * f, 3);
   }
 }
+const bossLag: { of: unknown; v: number; hold: number; at: number } = { of: null, v: 1, hold: 0, at: 0 };
 function drawGame(gm: Game) {
   const sh = gm.shake; const ox = sh ? (Math.random() - 0.5) * sh : 0, oy = sh ? (Math.random() - 0.5) * sh : 0;
   g.save(); g.translate(ox, oy);

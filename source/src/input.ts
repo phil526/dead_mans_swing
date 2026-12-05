@@ -20,10 +20,18 @@ export const padCount = () => (navigator.getGamepads ? Array.from(navigator.getG
 addEventListener('keydown', (e) => {
   if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(e.code)) e.preventDefault();
   if (!e.repeat) { lastKey = e.code; navQ.push(e.code); }
+  // a lost key-up (Alt/Cmd/Ctrl held, a window switch) must not leave a direction held down: pressing a direction drops
+  // its opposite, and an Alt/Cmd/Ctrl press that isn't one of the player's own keys clears the held set (never Shift)
+  for (const k of ['kbA', 'kbB'] as Kind[]) { const B = BIND[k]; for (const [a, o] of [['left', 'right'], ['right', 'left'], ['up', 'down'], ['down', 'up']] as [Act, Act][]) if (B[a]?.includes(e.code)) for (const c of B[o] || []) keys.delete(c as string); }
+  if (MODS.has(e.code) && !bound(e.code)) { keys.clear(); return; }
   keys.add(e.code);
 });
-addEventListener('keyup', (e) => keys.delete(e.code));
+addEventListener('keyup', (e) => { if (MODS.has(e.code) && !bound(e.code)) keys.clear(); keys.delete(e.code); });
 addEventListener('blur', () => keys.clear());
+addEventListener('focus', () => keys.clear());
+document.addEventListener('visibilitychange', () => { if (document.hidden) keys.clear(); });
+const MODS = new Set(['AltLeft', 'AltRight', 'MetaLeft', 'MetaRight', 'ControlLeft', 'ControlRight', 'OSLeft', 'OSRight']);
+const bound = (c: string) => (['kbA', 'kbB'] as Kind[]).some((k) => Object.values(BIND[k]).some((l) => l?.includes(c)));
 const K = (...c: string[]) => c.some((k) => keys.has(k));
 // ---- remappable bindings (Controls screen). Pads share one layout; each keyboard player has their own.
 export type Act = 'fire' | 'jump' | 'move' | 'special' | 'start' | 'up' | 'down' | 'left' | 'right';

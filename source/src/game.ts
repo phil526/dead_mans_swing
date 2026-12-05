@@ -79,6 +79,7 @@ export class Game {
   heroes: Hero[] = []; foes: Foe[] = []; bullets: Bullet[] = []; parts: Part[] = []; pickups: Pickup[] = [];
   plats: Plat[] = []; covers: Cover[] = []; ladders: Ladder[] = []; hooks: Hook[] = []; blds: Bld[] = [];
   camX = 0; camLock = -1; waveI = 0; pending: { s: Spawn; t: number; wave: number }[] = []; lockWave = -1;
+  closeCalls = 0;
   time = 0; shake = 0; slowmo = 0; freeze = 0; flashT = 0; banner: { text: string; sub: string; t: number } | null = null;
   boss: Foe | null = null; bossIntro = 0; cleared = false; clearT = 0; over = false; overT = 0; god = false;
   msgs: { text: string; t: number; x: number; y: number; col: string }[] = [];
@@ -610,7 +611,7 @@ export class Game {
     const A = f as any;
     A.down = this.downPose(f, h);
     if (f.kind === 'rifle') {
-      if (f.cd <= 0 && !A.aiming) { A.aiming = 0.55; f.kneel = !f.fixed && Math.random() < 0.35; }
+      if (f.cd <= 0 && !A.aiming) { A.aiming = 0.55; f.kneel = !f.fixed && Math.random() < 0.35; this.glint(f, 0.55); }
       if (A.aiming) { A.aiming -= dt; f.vx = 0; if (A.aiming <= 0) { A.aiming = 0; this.foeShoot(f, h, 360); if (A.bounty === 'sal' || A.bounty === 'lou' || A.bounty === 'morrow' || A.bounty === 'deacon' || A.bounty === 'silk') { this.x.after(0.13, () => { if (!f.dead) this.foeShoot(f, h, 380, -0.08); }); this.x.after(0.26, () => { if (!f.dead) this.foeShoot(f, h, 380, 0.08); }); } f.cd = rnd(1.5, 2.6); A.post = 0.35; } }
       if (A.post) { A.post = Math.max(0, A.post - dt); if (!A.post) f.kneel = false; }
     } else if (f.kind === 'bomb') {
@@ -628,7 +629,7 @@ export class Game {
       // touching a hero hurts
       if (Math.abs(dx) < 30 && Math.abs(h.y - f.y) < 50) this.hurtHero(h, f.x);
     } else if (f.kind === 'brute') {
-      if (f.cd <= 0 && !A.aiming && Math.abs(dx) < 520) A.aiming = 0.7;
+      if (f.cd <= 0 && !A.aiming && Math.abs(dx) < 520) { A.aiming = 0.7; this.glint(f, 0.7); }
       if (A.aiming) { A.aiming -= dt; f.vx = 0; if (A.aiming <= 0) { A.aiming = 0; A.post = 0.45; if ((A.bounty === 'jim' || A.bounty === 'pete' || A.bounty === 'toro' || A.bounty === 'bertha' || A.bounty === 'krupp') && (A.alt = !A.alt)) this.throwDynamite(f, h); else { for (const a of [-0.18, 0, 0.18]) this.foeShoot(f, h, 430, a, 'pellet'); this.shake = 4; sfx.shotgun(); } f.cd = rnd(2, 2.8); } }
       if (A.post) A.post = Math.max(0, A.post - dt);
     }
@@ -719,7 +720,7 @@ export class Game {
       return;
     }
     if (f.hp <= 0) {
-      f.state = 'dying'; f.st = 0; f.fixed = false; f.kneel = false;
+      f.state = 'dying'; f.st = 0; f.fixed = false; f.kneel = false; if ((f as any).gl) (f as any).gl.life = 0;
       f.vx = kb || (by ? Math.sign(f.x - by.x) * 200 : 0); f.vy = f.popY > 0 || f.kind === 'rider' ? -200 : -320;
       if (f.y < GROUND - 5 && !f.plat) f.plat = null;
       if (f.state === 'dying' && f.popY > 0) f.popY = 0;
@@ -732,7 +733,14 @@ export class Game {
       else if (f.kind === 'brute' || f.kind === 'gatling' || f.kind === 'shield' ? Math.random() < 0.6 : Math.random() < 0.07) this.x.dropWeapon(f.x, f.y - 60);
       else if (Math.random() < 0.22) this.drop(f.x, f.y - 60);
       if (f.kind === 'gatling') { this.boom(f.x, f.y - 50, 1, false); f.vx = 0; f.vy = 0; }
-    } else { sfx.hit(f.kind); if (f.kind !== 'brute' && f.kind !== 'rider') { f.vx = 0; (f as any).aiming = 0; f.cd = Math.max(f.cd, 0.35); } }
+    } else {
+      sfx.hit(f.kind); const A = f as any;
+      // a shot that lands while an outlaw is lining up spoils his aim; a brute only breaks when he's caught late in the wind-up
+      const late = A.aiming > 0 && A.aiming < (f.kind === 'brute' ? 0.35 : 0.4);
+      if (A.gl && (f.kind !== 'brute' || late)) A.gl.life = 0;
+      if (f.kind !== 'brute' && f.kind !== 'rider') { if (A.aiming > 0 && by) { by.score += 50; this.msg('INTERRUPTED!', f.x, f.y - f.d.h - 30, '#ffe08a', 0.7); } f.vx = 0; A.aiming = 0; f.cd = Math.max(f.cd, 0.35); }
+      else if (f.kind === 'brute' && late && by && !A.bounty) { A.aiming = 0; f.cd = Math.max(f.cd, 0.8); f.stun = Math.max(f.stun, 0.45); by.score += 100; this.msg('BROKEN!', f.x, f.y - f.d.h - 30, '#ffe08a', 0.8); this.freeze = Math.max(this.freeze, 0.06); }
+    }
   }
   award(f: Foe, by?: Hero) {
     let val = f.d.score;
@@ -791,6 +799,14 @@ export class Game {
         const c = this.covers.find((c) => c.hp > 0 && b.x > c.x - c.w / 2 && b.x < c.x + c.w / 2 && b.y > GROUND - c.h && b.y < GROUND);
         if (c) { b.life = 0; this.hitCover(c, 1); continue; }
         for (const h of this.heroes) {
+          // close call: rolling, dashing or sliding through a shot that would have hit = a beat of slow motion and special back
+          if (h.alive && h.iframe && h.inv <= 0 && (h.state === 'dash' || h.state === 'roll' || h.state === 'slide') && !(b as any).grazed && b.kind !== 'rkeg') {
+            const gx = h.box();
+            if (b.x > gx.x0 - b.r - 6 && b.x < gx.x1 + b.r + 6 && b.y > gx.y0 - 30 && b.y < gx.y1 + b.r) {
+              (b as any).grazed = true; h.pips = Math.min(3, h.pips + 0.15); h.score += 100; if (this.slowmo < 0.3) this.slowmo = 0.3; this.closeCalls++;
+              this.msg('CLOSE CALL!', h.x, h.y - 130, '#8ad8ff', 0.7);
+            }
+          }
           if (!h.alive || h.iframe) continue;
           const bx = h.box();
           if (b.x > bx.x0 - b.r && b.x < bx.x1 + b.r && b.y > bx.y0 - b.r && b.y < bx.y1 + b.r) { b.life = 0; this.hurtHero(h, b.x - b.vx); this.spark(b.x, b.y); if (b.kind === 'rope') this.x.roped(h, b); }
@@ -810,7 +826,7 @@ export class Game {
           if (segHit(ox, oy, b.x, b.y, bx.x0 - b.r, bx.y0 - b.r, bx.x1 + b.r, bx.y1 + b.r)) {
             if (this.x.blocked(f, b)) { b.hit.add(f); if (!b.pierce || true) { b.life = 0; break; } }
             const close = b.kind === 'pellet3' ? (b.t < 0.09 ? 3 : b.t < 0.2 ? 2 : 1) : 0;
-            b.hit.add(f); this.spark(b.x, b.y, close >= 2 ? 6 : 4); this.hitFoe(f, close ? (isBoss(f) ? Math.min(close, 2) : close) : b.dmg, b.owner, Math.sign(b.vx) * (close ? 120 + close * 80 : 150));
+            b.hit.add(f); this.spark(b.x, b.y, close >= 2 ? 6 : 4, Math.sign(b.vx)); this.hitFoe(f, close ? (isBoss(f) ? Math.min(close, 2) : close) : b.dmg, b.owner, Math.sign(b.vx) * (close ? 120 + close * 80 : 150));
             if (!b.pierce) { b.life = 0; break; }
           }
         }
@@ -856,12 +872,15 @@ export class Game {
   flashAt(x: number, y: number, vx: number, vy: number, s: number) { this.parts.push({ x, y, vx, vy, life: 0.07, max: 0.07, kind: 'flash', s }); this.parts.push({ x: x + vx * 10, y: y + vy * 10, vx: vx * 40 + rnd(-10, 10), vy: vy * 40 - 30, life: 0.6, max: 0.6, kind: 'smoke', s: 8 * s }); }
   shell(x: number, y: number, dir: number) { this.parts.push({ x, y, vx: dir * rnd(60, 140), vy: rnd(-260, -160), life: 0.9, max: 0.9, kind: 'shell', s: 3, g: 1400, rot: 0, vr: rnd(-20, 20) }); }
   // small gold star hit sparks (the Harlow Heat look), not big white comic bursts
-  spark(x: number, y: number, n = 4) {
+  // given the bullet's direction the stars fly on along it in a fan (where the shot was going), not all round
+  spark(x: number, y: number, n = 4, dir = 0) {
     this.parts.push({ x, y, vx: 0, vy: 0, life: 0.1, max: 0.1, kind: 'pop', s: 1 });
-    for (let i = 0; i < n; i++) { const a = rnd(0, Math.PI * 2), sp = rnd(90, 200); this.parts.push({ x, y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp - 60, life: rnd(0.22, 0.36), max: 0.36, kind: 'star', s: rnd(3.5, 6), rot: rnd(0, 6), vr: rnd(-9, 9), g: 500 }); }
+    for (let i = 0; i < n; i++) { const a = dir ? (dir > 0 ? 0 : Math.PI) + rnd(-0.7, 0.5) * (dir > 0 ? 1 : -1) : rnd(0, Math.PI * 2), sp = rnd(90, 200) * (dir ? 1.4 : 1); this.parts.push({ x, y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp - 60, life: rnd(0.22, 0.36), max: 0.36, kind: 'star', s: rnd(3.5, 6), rot: rnd(0, 6), vr: rnd(-9, 9), g: 500 }); }
   }
   dust(x: number, y: number) { for (let i = 0; i < 3; i++) this.parts.push({ x: x + rnd(-10, 10), y: y - 4, vx: rnd(-50, 50), vy: rnd(-40, -10), life: rnd(0.4, 0.7), max: 0.7, kind: 'smoke', s: rnd(6, 12), col: '#caa070' }); }
   puff(x: number, y: number, col: string) { for (let i = 0; i < 3; i++) this.parts.push({ x, y: y - 3, vx: rnd(-40, 40), vy: rnd(-90, -30), life: 0.35, max: 0.35, kind: 'smoke', s: 5, col }); }
+  // the aim tell: a twinkle on the gun for as long as he lines up (Part kind 'glint', drawn in main.ts)
+  glint(f: Foe, T: number) { const sc = f.scale || 1; const P: Part = { x: f.x + f.face * 50 * sc, y: f.y - 84 * sc + (f.popY || 0) - (f.kneel ? -18 * sc : 0), vx: 0, vy: 0, life: T, max: T, kind: 'glint', s: 22 }; this.parts.push(P); (f as any).gl = P; }
   msg(text: string, x: number, y: number, col: string, t: number) { this.msgs.push({ text, x, y, col, t }); }
   updParts(dt: number) {
     for (const p of this.parts) { p.life -= dt; if (p.g) p.vy += p.g * dt; if (p.kind !== 'flash' && p.kind !== 'tracer') { p.x += p.vx * dt; p.y += p.vy * dt; } if (p.rot !== undefined) p.rot += (p.vr || 0) * dt; if (p.kind === 'shell' && p.y > GROUND) { p.y = GROUND; p.vy *= -0.4; p.vx *= 0.5; } }
