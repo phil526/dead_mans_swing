@@ -75,8 +75,16 @@ const KB_A = () => KB('kbA');
 const KB_B = () => KB('kbB');
 
 // ---- touch ----
+// joystick (default) or a fixed see-through D-pad, picked on the title or pause menu and kept in this browser
+export const touchPref = { dpad: false };
+try { touchPref.dpad = localStorage.getItem('dms_dpad_v1') === '1'; } catch { /* storage blocked */ }
+export function chooseDpad(on: boolean) { touchPref.dpad = on; try { localStorage.setItem('dms_dpad_v1', on ? '1' : '0'); } catch { /* storage blocked */ } applyDpad(); }
 export const touch = { active: false, x: 0, y: 0, fire: false, jump: false, special: false, move: false, start: false };
+let touchRoot: HTMLElement | null = null;
+// show the joystick or the D-pad, as chosen in the settings
+export function applyDpad() { touchRoot?.classList.toggle('dp', !!touchPref.dpad); }
 export function initTouch(root: HTMLElement) {
+  touchRoot = root; applyDpad();
   const zone = root.querySelector('.zone') as HTMLElement;
   const stick = root.querySelector('.stick') as HTMLElement;
   const knob = root.querySelector('.knob') as HTMLElement;
@@ -85,7 +93,17 @@ export function initTouch(root: HTMLElement) {
   const show = () => { if (!touch.active) { touch.active = true; root.hidden = false; } };
   addEventListener('touchstart', show, { passive: true });
   const placeStick = () => { const r = stick.getBoundingClientRect(); stick.style.left = (ox - r.width / 2) + 'px'; stick.style.top = (oy - r.height / 2) + 'px'; stick.style.bottom = 'auto'; };
+  // D-pad mode (settings): a fixed, see-through cross at bottom left; the thumb's angle from its centre gives 8 digital directions
+  const dpad = root.querySelector('.dpad') as HTMLElement, arms = dpad ? Array.from(dpad.querySelectorAll('i')) as HTMLElement[] : [];
+  const setDpad = (t: Touch) => {
+    const r = dpad.getBoundingClientRect(), dx = t.clientX - (r.left + r.width / 2), dy = t.clientY - (r.top + r.height / 2);
+    let x = 0, y = 0;
+    if (Math.hypot(dx, dy) > r.width * 0.12) { const s = Math.round(Math.atan2(dy, dx) / (Math.PI / 4)); x = Math.round(Math.cos(s * Math.PI / 4)); y = Math.round(Math.sin(s * Math.PI / 4)); }
+    touch.x = x; touch.y = y; showArms(x, y);
+  };
+  const showArms = (x: number, y: number) => { for (const a of arms) a.classList.toggle('on', (a.className.startsWith('u') && y < 0) || (a.className.startsWith('d') && y > 0) || (a.className.startsWith('l') && x < 0) || (a.className.startsWith('r') && x > 0)); };
   const setStick = (t: Touch) => {
+    if (touchPref.dpad && dpad) { setDpad(t); return; }
     let dx = t.clientX - ox, dy = t.clientY - oy;
     const d = Math.hypot(dx, dy);
     if (d > R) { ox = t.clientX - dx / d * R; oy = t.clientY - dy / d * R; dx = dx / d * R; dy = dy / d * R; placeStick(); }
@@ -96,10 +114,10 @@ export function initTouch(root: HTMLElement) {
   zone.addEventListener('touchstart', (e) => {
     e.preventDefault(); if (stickId >= 0) return;
     const t = e.changedTouches[0]; stickId = t.identifier; ox = t.clientX; oy = t.clientY;
-    placeStick(); stick.style.opacity = '1'; setStick(t);
+    if (!touchPref.dpad) { placeStick(); stick.style.opacity = '1'; } setStick(t);
   }, { passive: false });
   addEventListener('touchmove', (e) => { for (const t of Array.from(e.changedTouches)) if (t.identifier === stickId) setStick(t); }, { passive: true });
-  const endStick = (e: TouchEvent) => { for (const t of Array.from(e.changedTouches)) if (t.identifier === stickId) { stickId = -1; touch.x = touch.y = 0; knob.style.transform = ''; stick.style.left = ''; stick.style.top = ''; stick.style.bottom = ''; stick.style.opacity = ''; } };
+  const endStick = (e: TouchEvent) => { for (const t of Array.from(e.changedTouches)) if (t.identifier === stickId) { stickId = -1; touch.x = touch.y = 0; showArms(0, 0); knob.style.transform = ''; stick.style.left = ''; stick.style.top = ''; stick.style.bottom = ''; stick.style.opacity = ''; } };
   addEventListener('touchend', endStick); addEventListener('touchcancel', endStick);
   root.querySelectorAll<HTMLElement>('[data-btn]').forEach((b) => {
     const k = b.dataset.btn as 'fire' | 'jump' | 'special' | 'move' | 'start';
