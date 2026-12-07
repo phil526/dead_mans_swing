@@ -45,13 +45,17 @@ const FONT = '"Press Start 2P", monospace';
 type Scene = 'loading' | 'title' | 'select' | 'game' | 'help' | 'clear' | 'controls' | 'bonus' | 'ending';
 let scene: Scene = 'loading'; let loadF = 0; let t = 0;
 let game: Game | null = null; let paused = false; let pauseSel = 0;
-const MENU = ['1 PLAYER', '1 PLAYER + CPU PARTNER', '2 PLAYERS', 'TEST STAGE (GOD MODE)', 'HOW TO PLAY', 'CONTROLS', 'START AT', 'TOUCH'];
+// Played from the Trocadero Arcade website (phil526.github.io): the title and pause menus then offer
+// BACK TO ARCADE, which opens the arcade's home page. Hidden on the Claude link and elsewhere (?arcade shows it anywhere).
+const ARCADE = location.hostname === 'phil526.github.io' || new URLSearchParams(location.search).has('arcade');
+const goToArcade = () => { setTimeout(() => { location.href = 'https://phil526.github.io/'; }, 200); };
+const MENU = ['1 PLAYER', '1 PLAYER + CPU PARTNER', '2 PLAYERS', 'TEST STAGE (GOD MODE)', 'HOW TO PLAY', 'CONTROLS', 'START AT', 'TOUCH', ...(ARCADE ? ['BACK TO ARCADE'] : [])];
 const TOUCH_LBL = () => 'TOUCH CONTROLS: ' + (touchPref.dpad ? 'D-PAD' : 'JOYSTICK');
 function toggleDpad() { chooseDpad(!touchPref.dpad); sfx.chime('menuMove'); }
 // stages unlock as you reach them (the test stage can start anywhere)
 let reached = 1; try { reached = Math.max(1, Number(localStorage.getItem('dms_reached_v1')) || 1); } catch { /* storage blocked */ }
 function reach(n: number) { if (n > reached) { reached = n; try { localStorage.setItem('dms_reached_v1', String(n)); } catch { /* storage blocked */ } } }
-let menuSel = 0; const MY0 = 410, MDY = 16; let stageSel = 1; let endT = 0; let endScores: [string, number][] = []; let cpuMode = false;
+let menuSel = 0; const MY0 = ARCADE ? 404 : 410, MDY = ARCADE ? 15 : 16; let stageSel = 1; let endT = 0; let endScores: [string, number][] = []; let cpuMode = false;
 let testStage = false; let need = 1;
 type SelP = { dev: string; cur: number; ok: boolean };
 let sel: SelP[] = []; let selGo = -1;
@@ -834,6 +838,7 @@ function updateTitle(devs: Device[]) {
   if (menuSel === 5) { openControls('title'); return; }
   if (menuSel === 6) { stageSel = stageSel % STAGES.length + 1; return; }
   if (menuSel === 7) { chooseDpad(!touchPref.dpad); return; }
+  if (menuSel === 8) { goToArcade(); return; }
   if (menuSel !== 3 && stageSel > reached) stageSel = reached;
   testStage = menuSel === 3; need = menuSel === 2 ? 2 : 1; cpuMode = menuSel === 1;
   sel = [{ dev: devId, cur: 0, ok: false }]; selGo = -1; scene = 'select';
@@ -1041,7 +1046,7 @@ function skipToBoss(gm: Game) {
   gm.foes = gm.foes.filter((f) => isBoss(f)); gm.pending = []; gm.waveI = WAVES.length; gm.lockWave = -1; gm.bullets = [];
   gm.camX = BOSS_X; for (const h of gm.heroes) { h.x = BOSS_X + 120 + h.idx * 60; h.y = GROUND; h.vy = 0; h.onGround = true; h.plat = null; h.swing = null; h.state = 'normal'; }
 }
-const pauseItems = () => ['RESUME', 'GOD MODE: ' + (game?.god ? 'ON' : 'OFF'), 'SKIP TO THE BOSS', 'SPAWN: ' + SPAWN_KINDS[spawnK].toUpperCase(), TOUCH_LBL(), 'CONTROLS', 'QUIT TO TITLE'];
+const pauseItems = () => ['RESUME', 'GOD MODE: ' + (game?.god ? 'ON' : 'OFF'), 'SKIP TO THE BOSS', 'SPAWN: ' + SPAWN_KINDS[spawnK].toUpperCase(), TOUCH_LBL(), 'CONTROLS', 'QUIT TO TITLE', ...(ARCADE ? ['BACK TO ARCADE'] : [])];
 function pauseDo(i: number) {
   const gm = game!; sfx.chime('menuOk');
   if (i === 0) paused = false;
@@ -1051,6 +1056,7 @@ function pauseDo(i: number) {
   if (i === 4) chooseDpad(!touchPref.dpad);
   if (i === 5) openControls('game');
   if (i === 6) { scene = 'title'; game = null; sfx.music('title'); }
+  if (i === 7) goToArcade();
 }
 function updateGame(devs: Device[], dt: number) {
   const gm = game!;
