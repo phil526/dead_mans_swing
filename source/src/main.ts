@@ -844,6 +844,7 @@ function updateTitle(devs: Device[]) {
   sel = [{ dev: devId, cur: 0, ok: false }]; selGo = -1; scene = 'select';
 }
 function drawTitle() {
+  (window as any).FSB?.menu(); // full screen button, top right, while the title menu shows
   g.fillStyle = '#120810'; g.fillRect(0, 0, VW, VH);
   const im = ART.img.title;
   if (im) { const w = VW, h = (im.height / im.width) * w; g.drawImage(im, 0, 0, w, h); const gr = g.createLinearGradient(0, h - 90, 0, h); gr.addColorStop(0, 'rgba(18,8,16,0)'); gr.addColorStop(1, 'rgba(18,8,16,1)'); g.fillStyle = gr; g.fillRect(0, h - 90, w, 90); }
