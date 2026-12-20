@@ -16,7 +16,7 @@ const navQ: string[] = [];
 export function takeNav(): string[] { const o = navQ.slice(); navQ.length = 0; return o; }
 // Edge on the Xbox: raw controller input instead of the cursor and arrow keys (ignored by every other browser)
 try { (navigator as any).gamepadInputEmulation = 'gamepad'; } catch { /* read-only here */ }
-export const padCount = () => (navigator.getGamepads ? Array.from(navigator.getGamepads()).filter((g) => g && g.connected).length : 0);
+export const padCount = () => (navigator.getGamepads ? Array.from(((globalThis as typeof globalThis & { TrocaderoPad?: { read(): ReturnType<Navigator['getGamepads']> } }).TrocaderoPad?.read() ?? navigator.getGamepads())).filter((g) => g && g.connected).length : 0);
 addEventListener('keydown', (e) => {
   if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(e.code)) e.preventDefault();
   if (!e.repeat) { lastKey = e.code; navQ.push(e.code); }
@@ -64,7 +64,7 @@ export function bindLabel(kind: Kind, act: Act) { return (BIND[kind][act] || [])
 const padPrev = new Map<number, boolean[]>();
 export function capture(kind: Kind): string | number | null {
   if (kind === 'pad') {
-    const gps = navigator.getGamepads ? navigator.getGamepads() : [];
+    const gps = navigator.getGamepads ? ((globalThis as typeof globalThis & { TrocaderoPad?: { read(): ReturnType<Navigator['getGamepads']> } }).TrocaderoPad?.read() ?? navigator.getGamepads()) : [];
     for (const gp of gps) {
       if (!gp || !gp.connected) continue;
       const now = gp.buttons.map((b) => b.pressed); const prev = padPrev.get(gp.index) || now.map(() => true); padPrev.set(gp.index, now);
@@ -74,7 +74,7 @@ export function capture(kind: Kind): string | number | null {
   }
   const k = lastKey; lastKey = null; return k;
 }
-export function captureReset() { lastKey = null; padPrev.clear(); const gps = navigator.getGamepads ? navigator.getGamepads() : []; for (const gp of gps) if (gp) padPrev.set(gp.index, gp.buttons.map((b) => b.pressed)); }
+export function captureReset() { lastKey = null; padPrev.clear(); const gps = navigator.getGamepads ? ((globalThis as typeof globalThis & { TrocaderoPad?: { read(): ReturnType<Navigator['getGamepads']> } }).TrocaderoPad?.read() ?? navigator.getGamepads()) : []; for (const gp of gps) if (gp) padPrev.set(gp.index, gp.buttons.map((b) => b.pressed)); }
 const KB = (kind: Kind): Raw => {
   const B = BIND[kind]; const on = (a: Act) => (B[a] || []).some((c) => keys.has(c as string));
   return { x: (on('right') ? 1 : 0) - (on('left') ? 1 : 0), y: (on('down') ? 1 : 0) - (on('up') ? 1 : 0), fire: on('fire'), jump: on('jump'), special: on('special'), move: on('move'), start: on('start') };
@@ -158,7 +158,7 @@ export const testInput: Record<string, Partial<Raw>> = {};
 export function pollInput(): Device[] {
   const list: [string, string, Raw][] = [['kbA', 'Keyboard (WASD)', KB_A()], ['kbB', 'Keyboard (arrows)', KB_B()]];
   if (touch.active) list.push(['touch', 'Touch', { x: touch.x, y: touch.y, fire: touch.fire, jump: touch.jump, special: touch.special, move: touch.move, start: touch.start }]);
-  const gps = navigator.getGamepads ? navigator.getGamepads() : [];
+  const gps = navigator.getGamepads ? ((globalThis as typeof globalThis & { TrocaderoPad?: { read(): ReturnType<Navigator['getGamepads']> } }).TrocaderoPad?.read() ?? navigator.getGamepads()) : [];
   for (const gp of gps) if (gp && gp.connected) list.push(['gp' + gp.index, 'Controller ' + (gp.index + 1), padRaw(gp)]);
   for (const id in testInput) list.push([id, id, { ...emptyRaw(), ...testInput[id] }]);
   const out: Device[] = [];
@@ -180,6 +180,6 @@ export function anyDevicePressed(): Device | null {
 }
 export function rumble(id: string, strong = 0.6, ms = 120) {
   if (!id.startsWith('gp')) return;
-  const gp = navigator.getGamepads()[+id.slice(2)] as any;
+  const gp = ((globalThis as typeof globalThis & { TrocaderoPad?: { read(): ReturnType<Navigator['getGamepads']> } }).TrocaderoPad?.read() ?? navigator.getGamepads())[+id.slice(2)] as any;
   try { gp?.vibrationActuator?.playEffect?.('dual-rumble', { duration: ms, strongMagnitude: strong, weakMagnitude: strong * 0.6 }); } catch { /* not supported */ }
 }

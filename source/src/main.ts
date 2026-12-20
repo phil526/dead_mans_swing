@@ -907,7 +907,7 @@ function updateControls(devs: Device[], dt: number) {
   const nav = takeNav(); ctlMsgT = Math.max(0, ctlMsgT - dt);
   // controllers: A always picks and B always backs out here, whatever they are mapped to
   let padA = false, padB = false;
-  for (const gp of navigator.getGamepads ? navigator.getGamepads() : []) {
+  for (const gp of navigator.getGamepads ? ((globalThis as typeof globalThis & { TrocaderoPad?: { read(): ReturnType<Navigator['getGamepads']> } }).TrocaderoPad?.read() ?? navigator.getGamepads()) : []) {
     if (!gp || !gp.connected) continue;
     const a = !!gp.buttons[0]?.pressed, b = !!gp.buttons[1]?.pressed; const pv = ctlPadPrev.get(gp.index) || [true, true];
     padA ||= a && !pv[0]; padB ||= b && !pv[1]; ctlPadPrev.set(gp.index, [a, b]);
